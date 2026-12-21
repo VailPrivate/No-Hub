@@ -156,6 +156,11 @@ function library:UnlockFps(new) if syn then setfpscap(new) end end
 -- / amigos locais (marcação só no script; use library:IsFriend no ESP, aimbot etc.)
 library.Friends = {}
 local friendListeners = {}
+library.FriendColor = Color3.fromRGB(70, 220, 120)
+function library:SetFriendColor(color)
+    library.FriendColor = color
+    for _, fn in pairs(friendListeners) do pcall(fn) end
+end
 function library:IsFriend(plr) return plr ~= nil and library.Friends[plr.UserId] == true end
 function library:SetFriend(plr, state)
     if not plr then return end
@@ -1678,13 +1683,17 @@ function library:Init(key)
             return F
         end
 
-        -- divisão (linha horizontal). Nomes aceitos: NewSeperator (oficial), NewSeparator, NewDivider
+        -- divisão (linha lateral ou vertical). Nomes aceitos: NewSeperator (oficial), NewSeparator, NewDivider
         -- opcional: texto no meio/esquerda -> NewSeperator("texto"); sem texto = só a linha
-        function Components:NewSeperator(text)
+        -- vertical: NewSeperator("texto" ou nil, "vertical", altura)
+        function Components:NewSeperator(text, orientation, height)
+            local vertical = orientation == "vertical"
+            height = height or 40
             local frame = New("Frame", {Name = "separatorFrame", Parent = page, BackgroundTransparency = 1,
-                ClipsDescendants = true, Size = UDim2.new(0, 396, 0, text and 18 or 12)})
+                ClipsDescendants = true, Size = UDim2.new(0, 396, 0, vertical and height or (text and 18 or 12))})
             New("UIListLayout", {Parent = frame, FillDirection = Enum.FillDirection.Horizontal,
                 SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Center,
+                HorizontalAlignment = vertical and Enum.HorizontalAlignment.Center or Enum.HorizontalAlignment.Left,
                 Padding = UDim.new(0, 4)})
             local lbl
             if text then
@@ -1695,7 +1704,7 @@ function library:Init(key)
                 lbl.Size = UDim2.new(0, sz.X, 0, 18)
             end
             New("Frame", {Name = "rightBar", Parent = frame, BackgroundColor3 = Color3.fromRGB(60, 60, 60),
-                BorderSizePixel = 0, Size = UDim2.new(0, 403, 0, 1)})
+                BorderSizePixel = 0, Size = vertical and UDim2.new(0, 1, 1, 0) or UDim2.new(0, 403, 0, 1)})
             UpdatePageSize()
             local F = {}
             function F:Text(new)
@@ -1806,7 +1815,6 @@ function library:Init(key)
             opts = opts or {}
             text = text or "jogador"
             local Plrs = game:GetService("Players")
-            local FRIEND = Color3.fromRGB(70, 220, 120)
             local GRAY = Color3.fromRGB(170, 170, 170)
             local LISTH = 110
 
@@ -1889,7 +1897,7 @@ function library:Init(key)
                 local b = buttons[p]
                 if not b then return end
                 b.Text = (library:IsFriend(p) and "[amigo] " or "") .. p.DisplayName .. " (@" .. p.Name .. ")"
-                b.TextColor3 = (p == current) and PURPLE or (library:IsFriend(p) and FRIEND or GRAY)
+                b.TextColor3 = (p == current) and PURPLE or (library:IsFriend(p) and library.FriendColor or GRAY)
             end
 
             local function refreshButtons()
@@ -1898,7 +1906,7 @@ function library:Init(key)
                 lblHl.Text = (current and hls[current]) and "Remover" or "Destacar"
                 local fr = current and library:IsFriend(current)
                 lblFriend.Text = fr and "Amigo: sim" or "Amigo: não"
-                lblFriend.TextColor3 = fr and FRIEND or Color3.fromRGB(190, 190, 190)
+                lblFriend.TextColor3 = fr and library.FriendColor or Color3.fromRGB(190, 190, 190)
             end
 
             local function updateInfo()
@@ -2061,8 +2069,8 @@ function library:Init(key)
                 setHighlight(p, false)
                 if current == p then current = nil updateInfo() refreshButtons() end
             end)
-            local unFriend = library:OnFriendChanged(function(p)
-                styleButton(p)
+            local unFriend = library:OnFriendChanged(function()
+                for pl in pairs(buttons) do styleButton(pl) end
                 refreshButtons()
             end)
 
