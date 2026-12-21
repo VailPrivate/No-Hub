@@ -1655,6 +1655,42 @@ function library:Init(key)
             return F
         end
 
+        -- divisão (linha horizontal). Nomes aceitos: NewSeperator (oficial), NewSeparator, NewDivider
+        -- opcional: texto no meio/esquerda -> NewSeperator("texto"); sem texto = só a linha
+        function Components:NewSeperator(text)
+            local frame = New("Frame", {Name = "separatorFrame", Parent = page, BackgroundTransparency = 1,
+                ClipsDescendants = true, Size = UDim2.new(0, 396, 0, text and 18 or 12)})
+            New("UIListLayout", {Parent = frame, FillDirection = Enum.FillDirection.Horizontal,
+                SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Center,
+                Padding = UDim.new(0, 4)})
+            local lbl
+            if text then
+                lbl = New("TextLabel", {Name = "separatorLabel", Parent = frame, BackgroundTransparency = 1,
+                    Font = Enum.Font.Code, Text = text, TextColor3 = Color3.fromRGB(190, 190, 190), TextSize = 14,
+                    TextXAlignment = Enum.TextXAlignment.Left, RichText = true, Size = UDim2.new(0, 0, 0, 18)})
+                local sz = TextService:GetTextSize(lbl.Text, 14, Enum.Font.Code, Vector2.new(math.huge, math.huge))
+                lbl.Size = UDim2.new(0, sz.X, 0, 18)
+            end
+            New("Frame", {Name = "rightBar", Parent = frame, BackgroundColor3 = Color3.fromRGB(60, 60, 60),
+                BorderSizePixel = 0, Size = UDim2.new(0, 403, 0, 1)})
+            UpdatePageSize()
+            local F = {}
+            function F:Text(new)
+                if lbl then
+                    lbl.Text = new or text
+                    local sz = TextService:GetTextSize(lbl.Text, 14, Enum.Font.Code, Vector2.new(math.huge, math.huge))
+                    lbl.Size = UDim2.new(0, sz.X, 0, 18)
+                end
+                return F
+            end
+            function F:Hide() frame.Visible = false UpdatePageSize() return F end
+            function F:Show() frame.Visible = true UpdatePageSize() return F end
+            function F:Remove() frame:Destroy() return F end
+            return F
+        end
+        Components.NewSeparator = Components.NewSeperator
+        Components.NewDivider = Components.NewSeperator
+
         function Components:NewColorPicker(text, default, callback)
             text = text or "color"
             default = default or PURPLE
