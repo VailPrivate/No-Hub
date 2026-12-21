@@ -1,5 +1,5 @@
 --[[
-  UI lib made by bungie#0001 (created by buggie)
+  UI lib made by bungie#0001
   fork by VailPrivate
 ]]
 
@@ -710,6 +710,7 @@ function library:Introduction()
     wait(.2)
     introduction:Destroy()
 end
+
 function library:Init(key)
     for _,v in next, CoreGuiService:GetChildren() do
         if v.Name == "screen" then v:Destroy() end
@@ -1412,14 +1413,14 @@ function library:Init(key)
                 local w = math.clamp(x - sliderBackground.AbsolutePosition.X, 0, abs)
                 TweenService:Create(sliderIndicator, TweenTable["slider_drag"], {Size = UDim2.new(0, w, 0, 12)}):Play()
                 ValueNum = math.floor(((values.max - values.min) / abs) * w + values.min)
-                sliderValue.Text = compare and ValueNum .. compareSign .. tostring(values.max - 1) .. suffix or ValueNum .. suffix
+                sliderValue.Text = compare and ValueNum .. compareSign .. tostring(values.max) .. suffix or ValueNum .. suffix
                 pcall(callback, ValueNum)
             end
             BindDrag(sliderButton, function(p) SetFromX(p.X) end, page)
 
             local initialW = ((values.default - values.min) / (values.max - values.min)) * 396
             sliderIndicator.Size = UDim2.new(0, initialW, 0, 12)
-            sliderValue.Text = compare and values.default .. compareSign .. tostring(values.max - 1) .. suffix or values.default .. suffix
+            sliderValue.Text = compare and values.default .. compareSign .. tostring(values.max) .. suffix or values.default .. suffix
             pcall(callback, values.default)
             UpdatePageSize()
 
@@ -1428,7 +1429,7 @@ function library:Init(key)
                 ValueNum = math.clamp(v, values.min, values.max)
                 local w = ((ValueNum - values.min) / (values.max - values.min)) * 396
                 TweenService:Create(sliderIndicator, TweenTable["slider_drag"], {Size = UDim2.new(0, w, 0, 12)}):Play()
-                sliderValue.Text = compare and ValueNum .. compareSign .. tostring(values.max - 1) .. suffix or ValueNum .. suffix
+                sliderValue.Text = compare and ValueNum .. compareSign .. tostring(values.max) .. suffix or ValueNum .. suffix
                 pcall(callback, ValueNum)
                 return F
             end
