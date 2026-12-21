@@ -1,4 +1,4 @@
--- No Hub | exemplo visual: UI Consistt (cor #c62d2d + logo) + ESP + corpo + Player Viewer 3D + Aim Assist
+-- No Hub | exemplo visual: UI Consistt (cor #c62d2d + logo) + ESP + corpo + Player Viewer 3D
 -- Cole no Executor e rode (Ctrl+Enter). Compatível com Lua 5.1.
 
 local CONFIG = {
@@ -12,10 +12,8 @@ local CONFIG = {
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local CoreGui = game:GetService("CoreGui")
-local UserInputService = game:GetService("UserInputService")
 local lp = Players.LocalPlayer
 local PlayerGui = lp:WaitForChild("PlayerGui")
-local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 
 ----------------------------------------------------------------
 -- 0) Reexecução: apaga tudo da execução anterior
@@ -23,24 +21,18 @@ local isMobile = UserInputService.TouchEnabled and not UserInputService.Keyboard
 local ENV = (getgenv and getgenv()) or _G
 if ENV.NoHubUnload then pcall(ENV.NoHubUnload) end
 
+-- restos de versões antigas (sem NoHubUnload)
 for _, name in ipairs({"screen", "watermark", "Notifications", "introduction", "playerPanelHighlights"}) do
 	local g = CoreGui:FindFirstChild(name)
 	if g then g:Destroy() end
 end
-local oldEsp = PlayerGui:FindFirstChild("NoHubESP")
-if oldEsp then oldEsp:Destroy() end
+for _, name in ipairs({"NoHubESP", "NoHubOffscreen"}) do
+	local old = PlayerGui:FindFirstChild(name)
+	if old then old:Destroy() end
+end
 for _, p in ipairs(Players:GetPlayers()) do
 	local cham = p.Character and p.Character:FindFirstChild("NoHubCham")
 	if cham then cham:Destroy() end
-end
-
--- safety: se uma execução anterior morreu com o mouse travado, reseta
-if not isMobile then
-	pcall(function()
-		if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
-			UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-		end
-	end)
 end
 
 local unloaded = false
@@ -69,6 +61,7 @@ local function replace(src, old, new)
 end
 
 local function patchLib(src)
+	-- loading screen: garante sua logo e remove "powered by xsx" / "hash" mesmo se o Library no GitHub ainda for o antigo
 	src = replace(src, 'xsx.Text = "powered by xsx"', 'xsx.Text = ""')
 	src = replace(src, 'text.Text = "hash"', 'text.Text = ""')
 	src = replace(src, 'hashLogo.Image = "http://www.roblox.com/asset/?id=9365069861"', 'hashLogo.Image = ""')
@@ -105,7 +98,7 @@ local libFn, libErr = loadstring(rawLibFinal)
 if not libFn then error("lib: " .. tostring(libErr)) end
 local library = libFn()
 if type(library) ~= "table" then
-	error("lib não retornou tabela: falta 'return library' no fim do Library")
+	error("Library did not return a table: add 'return library' at the end")
 end
 
 cleanups[#cleanups + 1] = function()
@@ -119,6 +112,7 @@ cleanups[#cleanups + 1] = function()
 	end
 end
 
+-- tela de carregamento com a logo do No Hub (sem "powered by")
 if CONFIG.intro then
 	library:Introduction({Logo = CONFIG.logo})
 end
@@ -130,11 +124,12 @@ if unloaded then return end
 local ESP = {
 	Settings = {
 		Enabled = false, TeamCheck = true, MaxDistance = 1500,
-		Box = true, BoxStyle = "Cantos", Fill = true, FillOpacity = 15,
+		Box = true, BoxStyle = "Corners", Fill = true, FillOpacity = 15,
 		Name = true, Health = true, Distance = true, Tool = true,
 		Chams = false, ChamsOpacity = 40,
 		Color = CONFIG.accent, Rainbow = false,
 		AllyColor = Color3.fromRGB(70, 220, 120),
+		Offscreen = false, OffRadius = 200, OffSize = 34,
 		HideFriends = false, FriendColor = Color3.fromRGB(70, 220, 120),
 	},
 	Objects = {},
@@ -160,6 +155,22 @@ local function frameStroke(parent, color, thickness, transparency)
 		Color = color, Thickness = thickness, Transparency = transparency or 0,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 	}, parent)
+end
+
+local offGui = mk("ScreenGui", {Name = "NoHubOffscreen", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 5}, PlayerGui)
+
+local function buildOffscreen(plr)
+	local arrow = mk("TextLabel", {
+		AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(22, 22), BackgroundTransparency = 1,
+		Font = Enum.Font.GothamBold, Text = "▲", TextSize = 22, Visible = false,
+	}, offGui)
+	mk("UIStroke", {Color = BLACK, Thickness = 1}, arrow)
+	local ball = mk("ImageLabel", {
+		AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = Color3.fromRGB(30, 30, 30), BorderSizePixel = 0,
+		Image = "rbxthumb://type=AvatarHeadShot&id=" .. plr.UserId .. "&w=150&h=150", Visible = false,
+	}, offGui)
+	mk("UICorner", {CornerRadius = UDim.new(1, 0)}, ball)
+	return arrow, ball, frameStroke(ball, WHITE, 2, 0)
 end
 
 local function textStroke(parent)
@@ -199,8 +210,8 @@ end
 function ESP:Apply(o)
 	local s = self.Settings
 	local show = self:Allowed(o)
-	local full = (s.Box and s.BoxStyle == "Completa")
-	local corner = (s.Box and s.BoxStyle == "Cantos")
+	local full = (s.Box and s.BoxStyle == "Full")
+	local corner = (s.Box and s.BoxStyle == "Corners")
 
 	o.boxGui.Enabled = show and (s.Box or s.Fill or s.Health)
 	o.fill.BackgroundTransparency = s.Fill and (1 - s.FillOpacity / 100) or 1
@@ -236,6 +247,8 @@ function ESP:Remove(plr)
 	o.topGui:Destroy()
 	o.botGui:Destroy()
 	o.cham:Destroy()
+	o.arrow:Destroy()
+	o.ball:Destroy()
 end
 
 local function buildObject(plr, char)
@@ -332,6 +345,7 @@ local function buildObject(plr, char)
 	o.boxGui, o.shadowStroke, o.fill, o.fillGrad, o.boxStroke = boxGui, shadowStroke, fill, fillGrad, boxStroke
 	o.corners, o.hpBg, o.topGui, o.botGui = corners, hpBg, topGui, botGui
 	o.toolLbl, o.distLbl, o.cham = toolLbl, distLbl, cham
+	o.arrow, o.ball, o.ballStroke = buildOffscreen(plr)
 
 	local function updateHealth()
 		local mh = hum.MaxHealth
@@ -401,11 +415,47 @@ do
 	end)
 end
 
+function ESP:UpdateOffscreen(cam)
+	local s = self.Settings
+	local view = cam.ViewportSize
+	local radius = math.min(s.OffRadius, math.min(view.X, view.Y) / 2 - s.OffSize - 4)
+	for _, o in pairs(self.Objects) do
+		local show = false
+		if s.Offscreen and self:Allowed(o) and o.root.Parent then
+			local pos = o.root.Position
+			local _, onScreen = cam:WorldToViewportPoint(pos)
+			if not onScreen and (pos - cam.CFrame.Position).Magnitude <= s.MaxDistance then
+				show = true
+				local rel = cam.CFrame:PointToObjectSpace(pos)
+				local dir = Vector2.new(rel.X, -rel.Y)
+				if dir.Magnitude < 0.001 then dir = Vector2.new(0, 1) end
+				dir = dir.Unit
+				local inner = radius - s.OffSize / 2 - 10
+				local col = self:ColorFor(o)
+				o.arrow.Position = UDim2.new(0.5, dir.X * inner, 0.5, dir.Y * inner)
+				o.arrow.Rotation = math.deg(math.atan2(dir.X, -dir.Y))
+				o.arrow.TextColor3 = col
+				o.ball.Position = UDim2.new(0.5, dir.X * (radius + 4), 0.5, dir.Y * (radius + 4))
+				o.ball.Size = UDim2.fromOffset(s.OffSize, s.OffSize)
+				o.ballStroke.Color = col
+			end
+		end
+		o.arrow.Visible = show
+		o.ball.Visible = show
+	end
+end
+
+ESP.Connections[#ESP.Connections + 1] = RunService.RenderStepped:Connect(function()
+	local cam = workspace.CurrentCamera
+	if cam then ESP:UpdateOffscreen(cam) end
+end)
+
 function ESP:Unload()
 	for i = 1, #self.Connections do self.Connections[i]:Disconnect() end
 	self.Connections = {}
 	for plr, _ in pairs(self.Objects) do self:Remove(plr) end
 	holder:Destroy()
+	offGui:Destroy()
 end
 
 cleanups[#cleanups + 1] = function() ESP:Unload() end
@@ -478,140 +528,22 @@ end
 cleanups[#cleanups + 1] = function() Body:Unload() end
 
 ----------------------------------------------------------------
--- 4) Aim Assist / Camlock / Cursorlock
-----------------------------------------------------------------
-local Aim = {
-	Enabled = false,
-	Camlock = true,
-	Cursorlock = true,     -- PC only
-	TeamCheck = true,
-	WallCheck = false,
-	FOV = 150,             -- pixels a partir do centro
-	Speed = 0.35,          -- 0.05 (suave) .. 1 (snap)
-	HoldMode = not isMobile, -- PC: segurar botão direito; mobile: sempre ativo
-}
-
-local aiming = false
-local aimInputConns = {}
-
-if not isMobile then
-	aimInputConns[#aimInputConns + 1] = UserInputService.InputBegan:Connect(function(i, gpe)
-		if gpe then return end
-		if i.UserInputType == Enum.UserInputType.MouseButton2 then aiming = true end
-	end)
-	aimInputConns[#aimInputConns + 1] = UserInputService.InputEnded:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton2 then aiming = false end
-	end)
-end
-
-local function aimFindTarget(cam)
-	local vp = cam.ViewportSize
-	local center = Vector2.new(vp.X / 2, vp.Y / 2)
-	local camPos = cam.CFrame.Position
-	local ignore = { cam }
-	if lp.Character then table.insert(ignore, lp.Character) end
-	local best, bestDist = nil, Aim.FOV
-
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr ~= lp then
-			local skip = false
-			if Aim.TeamCheck and plr.Team and lp.Team and plr.Team == lp.Team then
-				skip = true
-			end
-			local char = plr.Character
-			local head = char and char:FindFirstChild("Head")
-			local hum = char and char:FindFirstChildOfClass("Humanoid")
-			if not skip and head and hum and hum.Health > 0 then
-				local sp, onScreen = cam:WorldToViewportPoint(head.Position)
-				if onScreen then
-					local dist = (Vector2.new(sp.X, sp.Y) - center).Magnitude
-					if dist < bestDist then
-						local blocked = false
-						if Aim.WallCheck then
-							local params = RaycastParams.new()
-							params.FilterType = Enum.RaycastFilterType.Exclude
-							params.FilterDescendantsInstances = ignore
-							local hit = workspace:Raycast(camPos, head.Position - camPos, params)
-							if hit and hit.Instance ~= head and not hit.Instance:IsDescendantOf(char) then
-								blocked = true
-							end
-						end
-						if not blocked then
-							best, bestDist = { player = plr, part = head }, dist
-						end
-					end
-				end
-			end
-		end
-	end
-	return best
-end
-
-local function aimActive()
-	if not Aim.Enabled then return false end
-	if isMobile then return true end
-	if Aim.HoldMode then return aiming end
-	return true
-end
-
-local function aimResetMouse()
-	if not isMobile and UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
-		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-	end
-end
-
-RunService:BindToRenderStep("NoHubAim", Enum.RenderPriority.Camera.Value + 1, function(dt)
-	if UserInputService:GetFocusedTextBox() then
-		aimResetMouse()
-		return
-	end
-	if not aimActive() then
-		aimResetMouse()
-		return
-	end
-	local cam = workspace.CurrentCamera
-	if not cam then return end
-	local target = aimFindTarget(cam)
-	if not target then
-		aimResetMouse()
-		return
-	end
-
-	if not isMobile and Aim.Cursorlock and UserInputService.MouseBehavior ~= Enum.MouseBehavior.LockCenter then
-		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
-	end
-
-	if Aim.Camlock then
-		local desired = CFrame.lookAt(cam.CFrame.Position, target.part.Position)
-		local alpha = 1 - (1 - Aim.Speed) ^ (dt * 60)
-		cam.CFrame = cam.CFrame:Lerp(desired, alpha)
-	end
-end)
-
-cleanups[#cleanups + 1] = function()
-	pcall(function() RunService:UnbindFromRenderStep("NoHubAim") end)
-	for i = 1, #aimInputConns do pcall(function() aimInputConns[i]:Disconnect() end) end
-	aimResetMouse()
-end
-
-----------------------------------------------------------------
--- 5) Menu
+-- 4) Menu
 ----------------------------------------------------------------
 local PRESETS = {
-	["Vermelho"] = Color3.fromRGB(198, 45, 45),
-	["Branco"] = Color3.fromRGB(255, 255, 255),
-	["Ciano"] = Color3.fromRGB(0, 200, 255),
-	["Verde"] = Color3.fromRGB(70, 220, 120),
-	["Roxo"] = Color3.fromRGB(160, 90, 255),
-	["Laranja"] = Color3.fromRGB(255, 150, 40),
-	["Rosa"] = Color3.fromRGB(255, 90, 170),
-	["Preto"] = Color3.fromRGB(15, 15, 15),
+	["Red"] = Color3.fromRGB(198, 45, 45),
+	["White"] = Color3.fromRGB(255, 255, 255),
+	["Cyan"] = Color3.fromRGB(0, 200, 255),
+	["Green"] = Color3.fromRGB(70, 220, 120),
+	["Purple"] = Color3.fromRGB(160, 90, 255),
+	["Orange"] = Color3.fromRGB(255, 150, 40),
+	["Pink"] = Color3.fromRGB(255, 90, 170),
+	["Black"] = Color3.fromRGB(15, 15, 15),
 }
-local RAINBOW = "Arco-íris"
-local COLOR_LIST = {"Vermelho", "Branco", "Ciano", "Verde", "Roxo", "Laranja", "Rosa", "Preto", RAINBOW}
+local RAINBOW = "Rainbow"
+local COLOR_LIST = {"Red", "White", "Cyan", "Green", "Purple", "Orange", "Pink", "Black", RAINBOW}
 local MATERIALS = {"Plastic", "SmoothPlastic", "Neon", "ForceField", "Glass", "Metal", "Ice"}
-local BOX_STYLES = {"Completa", "Cantos"}
-local AIM_MODES = {"Segurar botão direito", "Sempre ativo"}
+local BOX_STYLES = {"Full", "Corners"}
 
 library.rank = "developer"
 library.title = CONFIG.title
@@ -621,22 +553,22 @@ local Wm = library:Watermark("no hub | v" .. library.version .. " | " .. library
 local FpsWm = Wm:AddWatermark("fps: " .. library.fps)
 
 local Notif = library:InitNotifications()
-Notif:Notify("Carregando No Hub...", 3, "information")
+Notif:Notify("Loading No Hub...", 3, "information")
 
 local Init = library:Init()
 
-local ready = false
+local ready = false -- silencia os valores padrão
 local function note(msg, kind)
 	if ready and not unloaded then Notif:Notify(msg, 3, kind or "information") end
 end
 local function toggle(tab, name, default, callback)
 	return tab:NewToggle(name, default, function(v)
 		callback(v)
-		note(name .. (v and ": ligado" or ": desligado"), v and "success" or "information")
+		note(name .. (v and ": on" or ": off"), v and "success" or "information")
 	end)
 end
 
--- logo no cabeçalho
+-- logo no cabeçalho (CoreGui!)
 do
 	local gui = CoreGui:FindFirstChild("screen")
 	local edge = gui and gui:FindFirstChild("edge")
@@ -652,76 +584,124 @@ do
 	end
 end
 
--- Aba: Inimigos
-local TabEsp = Init:NewTab("Inimigos")
+-- Tab: Aim - UI and settings only, no aiming logic
+local UIS = game:GetService("UserInputService")
+local IS_MOBILE = UIS.TouchEnabled and not UIS.KeyboardEnabled
+local AIM_MODES = IS_MOBILE and {"Cam Lock"} or {"Cursor Lock", "Cam Lock"}
+local AIM_PARTS = {"Head", "Torso", "Closest"}
 
-TabEsp:NewSection("Geral")
-toggle(TabEsp, "ESP ligado", false, function(v)
+local Aim = {
+	Enabled = false, Mode = AIM_MODES[1], Part = "Head",
+	ShowFov = false, Fov = 120, FovColor = CONFIG.accent, Smooth = 30, MaxDistance = 500,
+	TeamCheck = true, VisibleCheck = true, IgnoreFriends = true,
+}
+
+local TabAim = Init:NewTab("Aim")
+
+TabAim:NewSection("General")
+local aimToggle = toggle(TabAim, "Enable aim assist", false, function(v) Aim.Enabled = v end)
+if not IS_MOBILE then aimToggle:AddKeybind(Enum.KeyCode.F6) end
+TabAim:NewDropdown("Mode", AIM_MODES[1], AIM_MODES, function(v)
+	Aim.Mode = v
+	note("Mode: " .. v)
+end)
+TabAim:NewDropdown("Target part", "Head", AIM_PARTS, function(v) Aim.Part = v end)
+TabAim:NewSlider("Smoothness", 30, 0, 100, function(v) Aim.Smooth = v end, "%", true, " / ")
+TabAim:NewSlider("Aim distance", 500, 50, 2000, function(v) Aim.MaxDistance = v end, " st", true, " / ")
+
+TabAim:NewSection("FOV")
+toggle(TabAim, "Show FOV", false, function(v) Aim.ShowFov = v end)
+TabAim:NewSlider("FOV size", 120, 20, 600, function(v) Aim.Fov = v end, " px", true, " / ")
+TabAim:NewColorPicker("FOV color", CONFIG.accent, function(c) Aim.FovColor = c end)
+
+TabAim:NewSection("Filters")
+toggle(TabAim, "Aim team check", true, function(v) Aim.TeamCheck = v end)
+toggle(TabAim, "Visible only", true, function(v) Aim.VisibleCheck = v end)
+toggle(TabAim, "Ignore friends", true, function(v) Aim.IgnoreFriends = v end)
+
+-- Tab: Visuals
+local TabEsp = Init:NewTab("Visuals")
+
+local Cols = TabEsp.NewColumns and TabEsp:NewColumns()
+if Cols then Cols:Left() end
+TabEsp:NewSection("General")
+toggle(TabEsp, "Enable ESP", false, function(v)
 	ESP.Settings.Enabled = v
 	ESP:Refresh()
-end):AddKeybind()
-
-toggle(TabEsp, "Ignorar aliados", true, function(v)
+end):AddKeybind(Enum.KeyCode.F4)
+toggle(TabEsp, "Team check", true, function(v)
 	ESP.Settings.TeamCheck = v
 	ESP:Refresh()
 end)
-toggle(TabEsp, "Esconder amigos", false, function(v)
+toggle(TabEsp, "Hide friends", false, function(v)
 	ESP.Settings.HideFriends = v
 	ESP:Refresh()
 end)
-TabEsp:NewSlider("Distância máxima", 1500, 100, 3000, function(v)
+TabEsp:NewSlider("Max distance", 1500, 100, 3000, function(v)
 	ESP.Settings.MaxDistance = v
 	ESP:Refresh()
-end, " st", true, " / ")
+end, " st")
 
-TabEsp:NewSection("Caixa")
-toggle(TabEsp, "Caixa", true, function(v)
+TabEsp:NewSection("Box")
+toggle(TabEsp, "Box", true, function(v)
 	ESP.Settings.Box = v
 	ESP:Refresh()
 end)
-TabEsp:NewDropdown("Estilo da caixa", "Cantos", BOX_STYLES, function(v)
+TabEsp:NewDropdown("Box style", "Corners", BOX_STYLES, function(v)
 	ESP.Settings.BoxStyle = v
 	ESP:Refresh()
 end)
-toggle(TabEsp, "Preenchimento", true, function(v)
+toggle(TabEsp, "Box fill", true, function(v)
 	ESP.Settings.Fill = v
 	ESP:Refresh()
 end)
-TabEsp:NewSlider("Opacidade do preenchimento", 15, 0, 100, function(v)
+TabEsp:NewSlider("Fill opacity", 15, 0, 100, function(v)
 	ESP.Settings.FillOpacity = v
 	ESP:Refresh()
-end, "%", true, " / ")
+end, "%")
 
-TabEsp:NewSection("Informações")
-toggle(TabEsp, "Nome", true, function(v)
+TabEsp:NewSection("Info")
+toggle(TabEsp, "Name", true, function(v)
 	ESP.Settings.Name = v
 	ESP:Refresh()
 end)
-toggle(TabEsp, "Barra de vida", true, function(v)
+toggle(TabEsp, "Health bar", true, function(v)
 	ESP.Settings.Health = v
 	ESP:Refresh()
 end)
-toggle(TabEsp, "Distância", true, function(v)
+toggle(TabEsp, "Distance", true, function(v)
 	ESP.Settings.Distance = v
 	ESP:Refresh()
 end)
-toggle(TabEsp, "Arma na mão", true, function(v)
+toggle(TabEsp, "Held tool", true, function(v)
 	ESP.Settings.Tool = v
 	ESP:Refresh()
 end)
 
+if Cols then Cols:Right() end
 TabEsp:NewSection("Chams")
-toggle(TabEsp, "Chams (contorno brilhante)", false, function(v)
+toggle(TabEsp, "Enable chams", false, function(v)
 	ESP.Settings.Chams = v
 	ESP:Refresh()
 end)
-TabEsp:NewSlider("Opacidade do cham", 40, 0, 100, function(v)
+TabEsp:NewSlider("Chams opacity", 40, 0, 100, function(v)
 	ESP.Settings.ChamsOpacity = v
 	ESP:Refresh()
-end, "%", true, " / ")
+end, "%")
 
-TabEsp:NewSection("Cor")
-TabEsp:NewDropdown("Cor do ESP (preset)", "Vermelho", COLOR_LIST, function(name)
+TabEsp:NewSection("Offscreen")
+toggle(TabEsp, "Offscreen arrows", false, function(v)
+	ESP.Settings.Offscreen = v
+end)
+TabEsp:NewSlider("Arrow radius", 200, 80, 500, function(v)
+	ESP.Settings.OffRadius = v
+end, " px")
+TabEsp:NewSlider("Avatar size", 34, 20, 60, function(v)
+	ESP.Settings.OffSize = v
+end, " px")
+
+TabEsp:NewSection("Colors")
+TabEsp:NewDropdown("ESP preset", "Red", COLOR_LIST, function(name)
 	if name == RAINBOW then
 		ESP.Settings.Rainbow = true
 	else
@@ -730,22 +710,47 @@ TabEsp:NewDropdown("Cor do ESP (preset)", "Vermelho", COLOR_LIST, function(name)
 	end
 	ESP:Refresh()
 end)
-TabEsp:NewColorPicker("Cor do ESP (custom)", CONFIG.accent, function(c)
+TabEsp:NewColorPicker("ESP color", CONFIG.accent, function(c)
 	ESP.Settings.Rainbow = false
 	ESP.Settings.Color = c
 	ESP:Refresh()
 end)
-TabEsp:NewColorPicker("Cor dos amigos", ESP.Settings.FriendColor, function(c)
+
+TabEsp:NewColorPicker("Friend color", ESP.Settings.FriendColor, function(c)
 	ESP.Settings.FriendColor = c
 	if library.SetFriendColor then library:SetFriendColor(c) end
 	ESP:Refresh()
 end)
+if Cols then Cols:End() end
 
--- Aba: Corpo
-local TabBody = Init:NewTab("Corpo")
+-- Tab: Players
+local TabPlr = Init:NewTab("Players")
 
-TabBody:NewSection("Seu personagem (só você vê)")
-toggle(TabBody, "Alterar corpo", false, function(v)
+TabPlr:NewSection("Actions")
+if TabPlr.NewPlayerPanel then
+	-- amigos marcados aqui ficam verdes no ESP (ou escondidos com "Esconder amigos")
+	if library.OnFriendChanged then
+		library:OnFriendChanged(function() ESP:Refresh() end)
+	end
+	TabPlr:NewPlayerPanel("Player list", {
+		OnTeleport = function(p) note("Teleported to " .. p.DisplayName, "success") end,
+		OnView = function(p) note(p and ("Viewing " .. p.DisplayName) or "Camera restored") end,
+		OnFollow = function(p) note(p and ("Following " .. p.DisplayName) or "Stopped following") end,
+		OnHighlight = function(p, on) note(p.DisplayName .. (on and " highlighted" or " highlight removed")) end,
+		OnFriend = function(p, on) note(p.DisplayName .. (on and " added to friends" or " removed from friends"), "success") end,
+	})
+else
+	warn("[No Hub] Old Library on GitHub: upload the new Library.lua")
+end
+
+ESP.Connections[#ESP.Connections + 1] = Players.PlayerAdded:Connect(function(p) note(p.DisplayName .. " joined") end)
+ESP.Connections[#ESP.Connections + 1] = Players.PlayerRemoving:Connect(function(p) note(p.DisplayName .. " left") end)
+
+-- Tab: Character
+local TabBody = Init:NewTab("Character")
+
+TabBody:NewSection("Your character - client only")
+toggle(TabBody, "Custom body", false, function(v)
 	Body.Enabled = v
 	if v then Body:Apply() else Body:Restore() end
 end)
@@ -753,7 +758,7 @@ TabBody:NewDropdown("Material", "ForceField", MATERIALS, function(v)
 	Body.Material = v
 	Body:Apply()
 end)
-TabBody:NewDropdown("Cor do corpo (preset)", "Vermelho", COLOR_LIST, function(name)
+TabBody:NewDropdown("Body preset", "Red", COLOR_LIST, function(name)
 	if name == RAINBOW then
 		Body.Rainbow = true
 	else
@@ -762,81 +767,25 @@ TabBody:NewDropdown("Cor do corpo (preset)", "Vermelho", COLOR_LIST, function(na
 	end
 	Body:Apply()
 end)
-TabBody:NewColorPicker("Cor do corpo (custom)", CONFIG.accent, function(c)
+TabBody:NewColorPicker("Body color", CONFIG.accent, function(c)
 	Body.Rainbow = false
 	Body.Color = c
 	Body:Apply()
 end)
-TabBody:NewSlider("Transparência", 0, 0, 95, function(v)
+TabBody:NewSlider("Transparency", 0, 0, 95, function(v)
 	Body.Transparency = v
 	Body:Apply()
 end, "%", true, " / ")
-toggle(TabBody, "Esconder acessórios", false, function(v)
+toggle(TabBody, "Hide accessories", false, function(v)
 	Body.HideAccessories = v
 	Body:Apply()
 end)
 
--- Aba: Aim
-local TabAim = Init:NewTab("Aim")
-
-TabAim:NewSection("Geral")
-toggle(TabAim, "Aim Assist", false, function(v)
-	Aim.Enabled = v
-end):AddKeybind()
-
-toggle(TabAim, "Camlock", true, function(v)
-	Aim.Camlock = v
-end)
-if not isMobile then
-	toggle(TabAim, "Cursorlock (PC)", true, function(v)
-		Aim.Cursorlock = v
-	end)
-	TabAim:NewDropdown("Ativação (PC)", "Segurar botão direito", AIM_MODES, function(v)
-		Aim.HoldMode = (v == "Segurar botão direito")
-	end)
-end
-toggle(TabAim, "Ignorar aliados", true, function(v)
-	Aim.TeamCheck = v
-end)
-toggle(TabAim, "Wall check (raycast)", false, function(v)
-	Aim.WallCheck = v
-end)
-
-TabAim:NewSection("Ajustes")
-TabAim:NewSlider("FOV", 150, 20, 400, function(v)
-	Aim.FOV = v
-end, " px", true, " / ")
-TabAim:NewSlider("Velocidade", 35, 5, 100, function(v)
-	Aim.Speed = v / 100
-end, "%", true, " / ")
-
--- Aba: Jogadores
-local TabPlr = Init:NewTab("Jogadores")
-
-TabPlr:NewSection("Ações")
-if TabPlr.NewPlayerPanel then
-	if library.OnFriendChanged then
-		library:OnFriendChanged(function() ESP:Refresh() end)
-	end
-	TabPlr:NewPlayerPanel("Jogador (teleportar, ver, seguir, amigo...)", {
-		OnTeleport = function(p) note("Teleportado até " .. p.DisplayName, "success") end,
-		OnView = function(p) note(p and ("Vendo " .. p.DisplayName) or "Câmera restaurada") end,
-		OnFollow = function(p) note(p and ("Seguindo " .. p.DisplayName) or "Parou de seguir") end,
-		OnHighlight = function(p, on) note(p.DisplayName .. (on and " destacado" or " sem destaque")) end,
-		OnFriend = function(p, on) note(p.DisplayName .. (on and " agora é amigo" or " removido dos amigos"), "success") end,
-	})
-else
-	warn("[No Hub] Library antigo no GitHub: suba o Library.lua novo para usar o painel de ações")
-end
-
-ESP.Connections[#ESP.Connections + 1] = Players.PlayerAdded:Connect(function(p) note(p.DisplayName .. " entrou") end)
-ESP.Connections[#ESP.Connections + 1] = Players.PlayerRemoving:Connect(function(p) note(p.DisplayName .. " saiu") end)
-
--- Aba: Config
-local TabCfg = Init:NewTab("Config")
+-- Tab: Settings
+local TabCfg = Init:NewTab("Settings")
 
 TabCfg:NewSection("Menu")
-toggle(TabCfg, "Marca d'água", true, function(v)
+toggle(TabCfg, "Watermark", true, function(v)
 	if v then
 		Wm:Show()
 		FpsWm:Show()
@@ -847,8 +796,8 @@ toggle(TabCfg, "Marca d'água", true, function(v)
 end)
 
 if TabCfg.NewSeperator then TabCfg:NewSeperator() end
-TabCfg:NewSection("Sistema")
-TabCfg:NewButton("Descarregar tudo", unload)
+TabCfg:NewSection("System")
+TabCfg:NewButton("Unload", unload)
 
 task.spawn(function()
 	while not unloaded do
@@ -858,5 +807,5 @@ task.spawn(function()
 end)
 
 ready = true
-Notif:Notify("No Hub carregado", 4, "success")
-print("[No Hub] carregado")
+Notif:Notify("No Hub loaded", 4, "success")
+print("[No Hub] loaded")
