@@ -1009,14 +1009,16 @@ function library:Init(key)
     containerGradient.Name = "containerGradient"
     containerGradient.Parent = container
 
-    -- botão abrir/fechar (só a logo) e ajuste à tela: celular e PC
+    -- botão abrir/fechar (só a logo, só no celular) e ajuste à tela
     do
+        if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then -- só mobile
         local openBtn = New("ImageButton", {
             Name = "mobileToggle", Parent = screen,
             Size = UDim2.new(0, 48, 0, 48), Position = UDim2.new(0, 10, 0.5, -24),
             BackgroundTransparency = 1, BorderSizePixel = 0, AutoButtonColor = false,
             Image = library.logo, ScaleType = Enum.ScaleType.Fit})
         openBtn.MouseButton1Click:Connect(function() edge.Visible = not edge.Visible end)
+        end
         local scale = New("UIScale", {Parent = edge})
         local cam = Workspace.CurrentCamera
         local function fit()
