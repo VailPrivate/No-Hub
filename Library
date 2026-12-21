@@ -2198,7 +2198,7 @@ function library:Init(key)
             cam.CFrame = CFrame.lookAt(Vector3.new(5, 4.5, -11), Vector3.new(0, 3, 0))
             cam.Parent = vp
             vp.CurrentCamera = cam
-            local world = Instance.new("Folder"); world.Parent = vp
+            local world = Instance.new("WorldModel"); world.Parent = vp
 
             local zl = {}
             local function line(size)
@@ -2244,26 +2244,37 @@ function library:Init(key)
                 rootO = char:FindFirstChild("HumanoidRootPart")
                 hum = char:FindFirstChildOfClass("Humanoid")
                 if not rootO or not hum then return end
-                local m = Instance.new("Model")
-                for _, o in ipairs(char:GetDescendants()) do
-                    if o:IsA("BasePart") then
-                        local was = o.Archivable
-                        o.Archivable = true
-                        local k = o:Clone()
-                        o.Archivable = was
-                        if k then
-                            for _, d in ipairs(k:GetChildren()) do
-                                if not (d:IsA("DataModelMesh") or d:IsA("SurfaceAppearance") or d:IsA("Decal") or d:IsA("Texture")) then
-                                    d:Destroy()
-                                end
-                            end
-                            k.Anchored = true
-                            k.CanCollide = false
-                            k.CastShadow = false
-                            k.Parent = m
-                            pairsList[#pairsList + 1] = {o, k}
-                        end
+                -- clona o personagem inteiro (roupas, cabelo, layered clothing do R15)
+                local flags = {}
+                local function allow(o)
+                    flags[#flags + 1] = {o, o.Archivable}
+                    o.Archivable = true
+                end
+                allow(char)
+                for _, o in ipairs(char:GetDescendants()) do allow(o) end
+                local src = char:GetDescendants()
+                local m = char:Clone()
+                local dst = m:GetDescendants()
+                for _, f in ipairs(flags) do f[1].Archivable = f[2] end
+                for i, o in ipairs(src) do
+                    local k = dst[i]
+                    if k and k:IsA("BasePart") and k.ClassName == o.ClassName then
+                        k.Anchored = true
+                        k.CanCollide = false
+                        k.CastShadow = false
+                        pairsList[#pairsList + 1] = {o, k}
                     end
+                end
+                for _, d in ipairs(dst) do
+                    if d:IsA("LuaSourceContainer") or d:IsA("Sound") or d:IsA("Highlight")
+                        or d:IsA("BillboardGui") or d:IsA("ParticleEmitter") or d:IsA("ForceField") then
+                        d:Destroy()
+                    end
+                end
+                local mh = m:FindFirstChildOfClass("Humanoid")
+                if mh then
+                    mh.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+                    mh.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
                 end
                 offset = hum.RigType == Enum.HumanoidRigType.R6 and 3 or (hum.HipHeight + rootO.Size.Y / 2)
                 m.Parent = world
