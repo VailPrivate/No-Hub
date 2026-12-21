@@ -561,11 +561,30 @@ function library:InitNotifications(text, duration, callback)
     return Notification
 end
 
-function library:Introduction()
-    for _,v in next, CoreGuiService:GetChildren() do
-        if v.Name == "screen" then v:Destroy() end
+--[[
+    library:Introduction(opts)  -- tela de carregamento (a mesma do oficial)
+    opts (tudo opcional):
+        Logo    = "rbxassetid://..."  -- primeira logo (a que gira). padrão: logo xsx
+        Logo2   = "rbxassetid://..."  -- segunda logo. padrão: logo hash
+        Footer  = "powered by xsx"    -- texto pequeno no canto superior esquerdo
+        Tag     = "hash"              -- texto pequeno no canto superior direito
+        Spin    = true                -- false = logo 1 não gira
+        Wait    = true                -- false = não bloqueia (roda em coroutine)
+]]
+function library:Introduction(opts)
+    opts = opts or {}
+    if opts.Wait == false then
+        coroutine.wrap(function()
+            opts.Wait = true
+            library:Introduction(opts)
+        end)()
+        return
     end
-    CreateTween("introduction",0.175)
+    for _, v in next, CoreGuiService:GetChildren() do
+        if v.Name == "introduction" then v:Destroy() end
+    end
+    CreateTween("introduction", 0.175)
+
     local introduction = Instance.new("ScreenGui")
     local edge = Instance.new("Frame")
     local edgeCorner = Instance.new("UICorner")
@@ -585,12 +604,13 @@ function library:Introduction()
     introduction.Name = "introduction"
     introduction.Parent = CoreGuiService
     introduction.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    introduction.IgnoreGuiInset = true
     edge.Name = "edge"
     edge.Parent = introduction
     edge.AnchorPoint = Vector2.new(0.5, 0.5)
     edge.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
     edge.BackgroundTransparency = 1
-    edge.Position = UDim2.new(0.511773348, 0, 0.5, 0)
+    edge.Position = UDim2.new(0.5, 0, 0.5, 0)
     edge.Size = UDim2.new(0, 300, 0, 308)
     edgeCorner.CornerRadius = UDim.new(0, 2)
     edgeCorner.Name = "edgeCorner"
@@ -616,6 +636,7 @@ function library:Introduction()
     bar.Parent = barFolder
     bar.BackgroundColor3 = Color3.fromRGB(159, 115, 255)
     bar.BackgroundTransparency = 0.200
+    bar.BorderSizePixel = 0
     bar.Size = UDim2.new(0, 0, 0, 1)
     barCorner.CornerRadius = UDim.new(0, 2)
     barCorner.Name = "barCorner"
@@ -624,6 +645,7 @@ function library:Introduction()
     barLayout.Parent = barFolder
     barLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
     barLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
     xsxLogo.Name = "xsxLogo"
     xsxLogo.Parent = background
     xsxLogo.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -632,9 +654,14 @@ function library:Introduction()
     xsxLogo.Position = UDim2.new(0.5, 0, 0.5, 0)
     xsxLogo.Size = UDim2.new(0, 448, 0, 150)
     xsxLogo.Visible = true
-    xsxLogo.Image = "http://www.roblox.com/asset/?id=9365068051"
+    xsxLogo.Image = opts.Logo or "http://www.roblox.com/asset/?id=9365068051"
     xsxLogo.ImageColor3 = Color3.fromRGB(159, 115, 255)
     xsxLogo.ImageTransparency = 1
+    if opts.Logo then
+        xsxLogo.ImageColor3 = Color3.new(1, 1, 1)
+        xsxLogo.Size = UDim2.new(0, 150, 0, 150)
+        xsxLogo.ScaleType = Enum.ScaleType.Fit
+    end
     hashLogo.Name = "hashLogo"
     hashLogo.Parent = background
     hashLogo.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -643,43 +670,70 @@ function library:Introduction()
     hashLogo.Position = UDim2.new(0.5, 0, 0.5, 0)
     hashLogo.Size = UDim2.new(0, 150, 0, 150)
     hashLogo.Visible = true
-    hashLogo.Image = "http://www.roblox.com/asset/?id=9365069861"
+    hashLogo.Image = opts.Logo2 or "http://www.roblox.com/asset/?id=9365069861"
     hashLogo.ImageColor3 = Color3.fromRGB(159, 115, 255)
     hashLogo.ImageTransparency = 1
+    if opts.Logo2 then
+        hashLogo.ImageColor3 = Color3.new(1, 1, 1)
+        hashLogo.ScaleType = Enum.ScaleType.Fit
+    end
+
+    local footerText = opts.Footer or "powered by xsx"
+    local tagText = opts.Tag or "hash"
     xsx.Name = "xsx"
     xsx.Parent = background
     xsx.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
     xsx.BackgroundTransparency = 1.000
-    xsx.Size = UDim2.new(0, 80, 0, 21)
     xsx.Font = Enum.Font.Code
-    xsx.Text = "powered by xsx"
+    xsx.Text = footerText
     xsx.TextColor3 = Color3.fromRGB(124, 124, 124)
     xsx.TextSize = 10.000
     xsx.TextTransparency = 1
+    xsx.RichText = true
+    local fs = TextService:GetTextSize(footerText, 10, Enum.Font.Code, Vector2.new(math.huge, math.huge))
+    xsx.Size = UDim2.new(0, math.max(fs.X + 4, 80), 0, 21)
+
     text.Name = "text"
     text.Parent = background
     text.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
     text.BackgroundTransparency = 1.000
-    text.Position = UDim2.new(0.912751675, 0, 0, 0)
-    text.Size = UDim2.new(0, 26, 0, 21)
+    text.AnchorPoint = Vector2.new(1, 0)
+    text.Position = UDim2.new(1, -4, 0, 0)
     text.Font = Enum.Font.Code
-    text.Text = "hash"
+    text.Text = tagText
     text.TextColor3 = Color3.fromRGB(124, 124, 124)
     text.TextSize = 10.000
     text.TextTransparency = 1
     text.RichText = true
+    local ts = TextService:GetTextSize(tagText, 10, Enum.Font.Code, Vector2.new(math.huge, math.huge))
+    text.Size = UDim2.new(0, math.max(ts.X + 4, 26), 0, 21)
+
     pageLayout.Name = "pageLayout"
     pageLayout.Parent = introduction
     pageLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
     pageLayout.SortOrder = Enum.SortOrder.LayoutOrder
     pageLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 
+    -- escala em telas pequenas (mobile)
+    if UserInputService.TouchEnabled then
+        local cam = Workspace.CurrentCamera
+        local sc = Instance.new("UIScale")
+        sc.Parent = edge
+        if cam then
+            local v = cam.ViewportSize
+            sc.Scale = math.clamp(math.min(v.X / 340, v.Y / 340), 0.5, 1)
+        end
+    end
+
+    -- rotação da logo (para quando a intro termina)
+    local spinning = opts.Spin ~= false
     CreateTween("xsxRotation", 0)
     local MinusAmount = -16
     coroutine.wrap(function()
-        while wait() do
+        while spinning and introduction.Parent do
             MinusAmount = MinusAmount + 0.4
             TweenService:Create(xsxLogo, TweenTable["xsxRotation"], {Rotation = xsxLogo.Rotation - MinusAmount}):Play()
+            wait()
         end
     end)()
 
@@ -695,6 +749,7 @@ function library:Introduction()
     wait(2)
     TweenService:Create(xsxLogo, TweenTable["introduction"], {ImageTransparency = 1}):Play()
     wait(.2)
+    spinning = false
     TweenService:Create(hashLogo, TweenTable["introduction"], {ImageTransparency = 0}):Play()
     wait(2)
     TweenService:Create(hashLogo, TweenTable["introduction"], {ImageTransparency = 1}):Play()
