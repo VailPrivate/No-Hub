@@ -1972,7 +1972,11 @@ function library:Init(key)
 
             local function setFollow(p)
                 following = p
-                if followConn then followConn:Disconnect() followConn = nil end
+                if followConn then
+                    followConn:Disconnect() followConn = nil
+                    local mh, mr = myHum(), myRoot()
+                    if mh and mr then mh:MoveTo(mr.Position) end
+                end
                 if p then
                     followConn = RunService.Heartbeat:Connect(function()
                         local mh, tr = myHum(), tRoot(p)
@@ -2015,11 +2019,11 @@ function library:Init(key)
             lblTp = makeAction(1, "Teleportar", function() doTeleport() end)
             lblView = makeAction(2, "Ver", function()
                 if not current then return end
-                setView(viewing == current and nil or current)
+                if viewing == current then setView(nil) else setView(current) end
             end)
             lblFollow = makeAction(3, "Seguir", function()
                 if not current then return end
-                setFollow(following == current and nil or current)
+                if following == current then setFollow(nil) else setFollow(current) end
             end)
             lblHl = makeAction(4, "Destacar", function()
                 if current then setHighlight(current, not hls[current]) end
