@@ -489,6 +489,7 @@ local BOX_STYLES = {"Completa", "Cantos"}
 
 library.rank = "developer"
 library.title = CONFIG.title
+library.logo = CONFIG.logo
 
 local Wm = library:Watermark("no hub | v" .. library.version .. " | " .. library:GetUsername() .. " | rank: " .. library.rank)
 local FpsWm = Wm:AddWatermark("fps: " .. library.fps)
