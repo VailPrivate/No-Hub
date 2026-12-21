@@ -113,7 +113,7 @@ local function KeybindBox(parent, anchorRight)
     Round(btn)
     if anchorRight then
         btn.AnchorPoint = Vector2.new(1, 0)
-        btn.Position = UDim2.new(1, 0, 0, 0)
+        btn.Position = UDim2.new(1, 0, 0, 1)
     end
     local inner = New("Frame", {Parent = btn, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0),
         Size = UDim2.new(1, -2, 1, -2), BackgroundColor3 = Color3.new(1, 1, 1)})
@@ -122,7 +122,7 @@ local function KeybindBox(parent, anchorRight)
         Font = Enum.Font.Code, TextSize = 14, TextColor3 = Color3.fromRGB(190, 190, 190), Text = ". . .", RichText = true})
     local function fit()
         local sz = TextService:GetTextSize(lbl.Text, 14, Enum.Font.Code, Vector2.new(math.huge, math.huge))
-        TweenService:Create(btn, TweenInfo.new(0.08), {Size = UDim2.new(0, math.max(sz.X + 10, 30), 0, 22)}):Play()
+        TweenService:Create(btn, TweenInfo.new(0.08), {Size = UDim2.new(0, math.max(sz.X + 8, 30), 0, 22)}):Play()
     end
     lbl:GetPropertyChangedSignal("Text"):Connect(fit)
     return btn, lbl, fit
@@ -1334,7 +1334,7 @@ function library:Init(key)
                 default_t = default_t or Enum.KeyCode.P
                 local keybind, kbl, fitKb = KeybindBox(Extras)
                 kbl.Text = KEY_SHORT[default_t.Name] or default_t.Name
-                keybind.Size = UDim2.new(0, math.max(TextService:GetTextSize(kbl.Text, 14, Enum.Font.Code, Vector2.new(math.huge, math.huge)).X + 10, 30), 0, 22)
+                keybind.Size = UDim2.new(0, math.max(TextService:GetTextSize(kbl.Text, 14, Enum.Font.Code, Vector2.new(math.huge, math.huge)).X + 8, 30), 0, 22)
                 local ChosenKey = default_t.Name
                 keybind.MouseButton1Click:Connect(function()
                     kbl.Text = ". . ."
@@ -1342,6 +1342,8 @@ function library:Init(key)
                     if UserInputService.WindowFocused and InputWait.KeyCode.Name ~= "Unknown" then
                         kbl.Text = KEY_SHORT[InputWait.KeyCode.Name] or InputWait.KeyCode.Name
                         ChosenKey = InputWait.KeyCode.Name
+                    else
+                        kbl.Text = KEY_SHORT[ChosenKey] or ChosenKey
                     end
                 end)
                 UserInputService.InputBegan:Connect(function(c, p)
@@ -1363,30 +1365,39 @@ function library:Init(key)
             text = text or "keybind"
             default = default or Enum.KeyCode.P
             callback = callback or function() end
-            local frame = New("Frame", {Name = "keybindFrame", Parent = page, BackgroundTransparency = 1, Size = UDim2.new(0, 396, 0, 24)})
-            local label = New("TextLabel", {Parent = frame, BackgroundTransparency = 1, Size = UDim2.new(0, 300, 0, 24),
+            local frame = New("Frame", {Name = "keybindFrame", Parent = page, BackgroundTransparency = 1,
+                ClipsDescendants = true, Size = UDim2.new(0, 396, 0, 24)})
+            -- linha inteira clicável (igual ao oficial)
+            local rowBtn = New("TextButton", {Name = "keybindButton", Parent = frame, BackgroundTransparency = 1,
+                Size = UDim2.new(1, 0, 1, 0), AutoButtonColor = false, Text = ""})
+            local label = New("TextLabel", {Parent = rowBtn, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 0),
                 Font = Enum.Font.Code, Text = text, TextColor3 = Color3.fromRGB(190, 190, 190), TextSize = 14,
-                TextXAlignment = Enum.TextXAlignment.Left})
+                TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, RichText = true})
+            New("UIPadding", {Parent = label, PaddingLeft = UDim.new(0, 2), PaddingRight = UDim.new(0, 6)})
             local btn, btnLbl = KeybindBox(frame, true)
             btnLbl.Text = KEY_SHORT[default.Name] or default.Name
-            btn.Size = UDim2.new(0, math.max(TextService:GetTextSize(btnLbl.Text, 14, Enum.Font.Code, Vector2.new(math.huge, math.huge)).X + 10, 30), 0, 22)
+            btn.Size = UDim2.new(0, math.max(TextService:GetTextSize(btnLbl.Text, 14, Enum.Font.Code, Vector2.new(math.huge, math.huge)).X + 8, 30), 0, 22)
             local ChosenKey = default
-            btn.MouseButton1Click:Connect(function()
+            local function rebind()
                 btnLbl.Text = ". . ."
                 local InputWait = UserInputService.InputBegan:wait()
                 if UserInputService.WindowFocused and InputWait.KeyCode.Name ~= "Unknown" then
                     btnLbl.Text = KEY_SHORT[InputWait.KeyCode.Name] or InputWait.KeyCode.Name
                     ChosenKey = InputWait.KeyCode
+                else
+                    btnLbl.Text = KEY_SHORT[ChosenKey.Name] or ChosenKey.Name
                 end
-            end)
+            end
+            rowBtn.MouseButton1Click:Connect(rebind)
+            btn.MouseButton1Click:Connect(rebind)
             UserInputService.InputBegan:Connect(function(c, p)
                 if not p and c.KeyCode == ChosenKey and not ChatFocused() then
-                    callback(ChosenKey)
+                    callback(ChosenKey.Name)
                 end
             end)
             UpdatePageSize()
             local F = {}
-            function F:Fire() callback(ChosenKey) return F end
+            function F:Fire() callback(ChosenKey.Name) return F end
             function F:SetFunction(new) callback = new or function() end return F end
             function F:SetKey(new) ChosenKey = new; btnLbl.Text = KEY_SHORT[new.Name] or new.Name; return F end
             function F:Text(new) label.Text = new or text return F end
@@ -1936,6 +1947,12 @@ function library:Init(key)
         return Components
     end
 
+    function TabLibrary:Remove() screen:Destroy() return TabLibrary end
+    function TabLibrary:Text(t) headerLabel.Text = t or "new text" return TabLibrary end
+    function TabLibrary:UpdateKeybind(new)
+        if typeof(new) == "EnumItem" then key = new end
+        return TabLibrary
+    end
     return TabLibrary
 end
 
