@@ -105,6 +105,29 @@ local drag = function(obj, latency, handle)
     end)
 end
 
+local KEY_SHORT = {Return = "enter"}
+-- botão de keybind no estilo do oficial: borda 50,50,50 + caixa interna escura, largura se ajusta ao texto
+local function KeybindBox(parent, anchorRight)
+    local btn = New("TextButton", {Name = "keybind", Parent = parent, AutoButtonColor = false, Text = "",
+        BackgroundColor3 = Color3.fromRGB(50, 50, 50), Size = UDim2.new(0, 30, 0, 22), Active = false})
+    Round(btn)
+    if anchorRight then
+        btn.AnchorPoint = Vector2.new(1, 0)
+        btn.Position = UDim2.new(1, 0, 0, 0)
+    end
+    local inner = New("Frame", {Parent = btn, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0),
+        Size = UDim2.new(1, -2, 1, -2), BackgroundColor3 = Color3.new(1, 1, 1)})
+    Round(inner); DarkGrad(inner)
+    local lbl = New("TextLabel", {Parent = inner, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 0),
+        Font = Enum.Font.Code, TextSize = 14, TextColor3 = Color3.fromRGB(190, 190, 190), Text = ". . .", RichText = true})
+    local function fit()
+        local sz = TextService:GetTextSize(lbl.Text, 14, Enum.Font.Code, Vector2.new(math.huge, math.huge))
+        TweenService:Create(btn, TweenInfo.new(0.08), {Size = UDim2.new(0, math.max(sz.X + 10, 30), 0, 22)}):Play()
+    end
+    lbl:GetPropertyChangedSignal("Text"):Connect(fit)
+    return btn, lbl, fit
+end
+
 local function ChatFocused() return UserInputService:GetFocusedTextBox() ~= nil end
 
 local library = {
@@ -564,10 +587,10 @@ end
 --[[
     library:Introduction(opts)  -- tela de carregamento (a mesma do oficial)
     opts (tudo opcional):
-        Logo    = "rbxassetid://..."  -- primeira logo (a que gira). padrão: logo xsx
-        Logo2   = "rbxassetid://..."  -- segunda logo. padrão: logo hash
-        Footer  = "powered by xsx"    -- texto pequeno no canto superior esquerdo
-        Tag     = "hash"              -- texto pequeno no canto superior direito
+        Logo    = "rbxassetid://..."  -- logo que gira. padrão: logo do No Hub
+        Logo2   = "rbxassetid://..."  -- segunda logo (opcional; sem ela só aparece a primeira)
+        Footer  = "texto"             -- texto pequeno no canto superior esquerdo (padrão: nenhum)
+        Tag     = "texto"             -- texto pequeno no canto superior direito (padrão: nenhum)
         Spin    = true                -- false = logo 1 não gira
         Wait    = true                -- false = não bloqueia (roda em coroutine)
 ]]
@@ -654,14 +677,11 @@ function library:Introduction(opts)
     xsxLogo.Position = UDim2.new(0.5, 0, 0.5, 0)
     xsxLogo.Size = UDim2.new(0, 448, 0, 150)
     xsxLogo.Visible = true
-    xsxLogo.Image = opts.Logo or "http://www.roblox.com/asset/?id=9365068051"
-    xsxLogo.ImageColor3 = Color3.fromRGB(159, 115, 255)
+    xsxLogo.Image = opts.Logo or "rbxassetid://75678697405213"
+    xsxLogo.ImageColor3 = Color3.new(1, 1, 1)
     xsxLogo.ImageTransparency = 1
-    if opts.Logo then
-        xsxLogo.ImageColor3 = Color3.new(1, 1, 1)
-        xsxLogo.Size = UDim2.new(0, 150, 0, 150)
-        xsxLogo.ScaleType = Enum.ScaleType.Fit
-    end
+    xsxLogo.Size = UDim2.new(0, 150, 0, 150)
+    xsxLogo.ScaleType = Enum.ScaleType.Fit
     hashLogo.Name = "hashLogo"
     hashLogo.Parent = background
     hashLogo.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -670,16 +690,14 @@ function library:Introduction(opts)
     hashLogo.Position = UDim2.new(0.5, 0, 0.5, 0)
     hashLogo.Size = UDim2.new(0, 150, 0, 150)
     hashLogo.Visible = true
-    hashLogo.Image = opts.Logo2 or "http://www.roblox.com/asset/?id=9365069861"
-    hashLogo.ImageColor3 = Color3.fromRGB(159, 115, 255)
+    hashLogo.Image = opts.Logo2 or ""
+    hashLogo.ImageColor3 = Color3.new(1, 1, 1)
     hashLogo.ImageTransparency = 1
-    if opts.Logo2 then
-        hashLogo.ImageColor3 = Color3.new(1, 1, 1)
-        hashLogo.ScaleType = Enum.ScaleType.Fit
-    end
+    hashLogo.ScaleType = Enum.ScaleType.Fit
+    hashLogo.Visible = opts.Logo2 ~= nil
 
-    local footerText = opts.Footer or "powered by xsx"
-    local tagText = opts.Tag or "hash"
+    local footerText = opts.Footer or ""
+    local tagText = opts.Tag or ""
     xsx.Name = "xsx"
     xsx.Parent = background
     xsx.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
@@ -691,7 +709,7 @@ function library:Introduction(opts)
     xsx.TextTransparency = 1
     xsx.RichText = true
     local fs = TextService:GetTextSize(footerText, 10, Enum.Font.Code, Vector2.new(math.huge, math.huge))
-    xsx.Size = UDim2.new(0, math.max(fs.X + 4, 80), 0, 21)
+    xsx.Size = UDim2.new(0, fs.X + 8, 0, 21)
 
     text.Name = "text"
     text.Parent = background
@@ -706,7 +724,7 @@ function library:Introduction(opts)
     text.TextTransparency = 1
     text.RichText = true
     local ts = TextService:GetTextSize(tagText, 10, Enum.Font.Code, Vector2.new(math.huge, math.huge))
-    text.Size = UDim2.new(0, math.max(ts.X + 4, 26), 0, 21)
+    text.Size = UDim2.new(0, ts.X + 8, 0, 21)
 
     pageLayout.Name = "pageLayout"
     pageLayout.Parent = introduction
@@ -749,11 +767,14 @@ function library:Introduction(opts)
     wait(2)
     TweenService:Create(xsxLogo, TweenTable["introduction"], {ImageTransparency = 1}):Play()
     wait(.2)
+    if opts.Logo2 then
+        spinning = false
+        TweenService:Create(hashLogo, TweenTable["introduction"], {ImageTransparency = 0}):Play()
+        wait(2)
+        TweenService:Create(hashLogo, TweenTable["introduction"], {ImageTransparency = 1}):Play()
+        wait(.1)
+    end
     spinning = false
-    TweenService:Create(hashLogo, TweenTable["introduction"], {ImageTransparency = 0}):Play()
-    wait(2)
-    TweenService:Create(hashLogo, TweenTable["introduction"], {ImageTransparency = 1}):Play()
-    wait(.1)
     TweenService:Create(text, TweenTable["introduction"], {TextTransparency = 1}):Play()
     wait(.1)
     TweenService:Create(xsx, TweenTable["introduction"], {TextTransparency = 1}):Play()
@@ -1311,22 +1332,15 @@ function library:Init(key)
             function ToggleFunctions:SetFunction(new) callback = new or function() end return ToggleFunctions end
             function ToggleFunctions:AddKeybind(default_t)
                 default_t = default_t or Enum.KeyCode.P
-                local keybind = New("TextButton", {Name = "keybind", Parent = Extras, AutoButtonColor = false,
-                    BackgroundColor3 = Color3.fromRGB(50, 50, 50), Font = Enum.Font.Code, TextSize = 14,
-                    Text = default_t.Name, TextColor3 = Color3.fromRGB(190, 190, 190), Size = UDim2.new(0, 60, 0, 22)})
-                Round(keybind)
-                local function fitKb()
-                    local sz = TextService:GetTextSize(keybind.Text, 14, Enum.Font.Code, Vector2.new(math.huge, math.huge))
-                    keybind.Size = UDim2.new(0, math.max(sz.X + 12, 30), 0, 22)
-                end
-                keybind:GetPropertyChangedSignal("Text"):Connect(fitKb)
-                fitKb()
+                local keybind, kbl, fitKb = KeybindBox(Extras)
+                kbl.Text = KEY_SHORT[default_t.Name] or default_t.Name
+                keybind.Size = UDim2.new(0, math.max(TextService:GetTextSize(kbl.Text, 14, Enum.Font.Code, Vector2.new(math.huge, math.huge)).X + 10, 30), 0, 22)
                 local ChosenKey = default_t.Name
                 keybind.MouseButton1Click:Connect(function()
-                    keybind.Text = ". . ."
+                    kbl.Text = ". . ."
                     local InputWait = UserInputService.InputBegan:wait()
                     if UserInputService.WindowFocused and InputWait.KeyCode.Name ~= "Unknown" then
-                        keybind.Text = InputWait.KeyCode.Name
+                        kbl.Text = KEY_SHORT[InputWait.KeyCode.Name] or InputWait.KeyCode.Name
                         ChosenKey = InputWait.KeyCode.Name
                     end
                 end)
@@ -1353,16 +1367,15 @@ function library:Init(key)
             local label = New("TextLabel", {Parent = frame, BackgroundTransparency = 1, Size = UDim2.new(0, 300, 0, 24),
                 Font = Enum.Font.Code, Text = text, TextColor3 = Color3.fromRGB(190, 190, 190), TextSize = 14,
                 TextXAlignment = Enum.TextXAlignment.Left})
-            local btn = New("TextButton", {Parent = frame, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0),
-                Size = UDim2.new(0, 85, 0, 22), BackgroundColor3 = Color3.fromRGB(50, 50, 50), Text = default.Name,
-                TextColor3 = Color3.fromRGB(190, 190, 190), Font = Enum.Font.Code, TextSize = 14})
-            Round(btn)
+            local btn, btnLbl = KeybindBox(frame, true)
+            btnLbl.Text = KEY_SHORT[default.Name] or default.Name
+            btn.Size = UDim2.new(0, math.max(TextService:GetTextSize(btnLbl.Text, 14, Enum.Font.Code, Vector2.new(math.huge, math.huge)).X + 10, 30), 0, 22)
             local ChosenKey = default
             btn.MouseButton1Click:Connect(function()
-                btn.Text = ". . ."
+                btnLbl.Text = ". . ."
                 local InputWait = UserInputService.InputBegan:wait()
                 if UserInputService.WindowFocused and InputWait.KeyCode.Name ~= "Unknown" then
-                    btn.Text = InputWait.KeyCode.Name
+                    btnLbl.Text = KEY_SHORT[InputWait.KeyCode.Name] or InputWait.KeyCode.Name
                     ChosenKey = InputWait.KeyCode
                 end
             end)
@@ -1375,7 +1388,7 @@ function library:Init(key)
             local F = {}
             function F:Fire() callback(ChosenKey) return F end
             function F:SetFunction(new) callback = new or function() end return F end
-            function F:SetKey(new) ChosenKey = new; btn.Text = new.Name; return F end
+            function F:SetKey(new) ChosenKey = new; btnLbl.Text = KEY_SHORT[new.Name] or new.Name; return F end
             function F:Text(new) label.Text = new or text return F end
             function F:Hide() frame.Visible = false return F end
             function F:Show() frame.Visible = true return F end
