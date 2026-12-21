@@ -35,6 +35,14 @@ local CreateTween = function(name, speed, style, direction, loop, reverse, delay
 end
 
 -- Helpers + drag mobile
+-- conexões globais, desligadas em library:Unload()
+local CONNS = {}
+local function Hook(signal, fn)
+    local c = signal:Connect(fn)
+    CONNS[#CONNS + 1] = c
+    return c
+end
+
 local function New(class, props)
     local o = Instance.new(class)
     for k, v in pairs(props) do
@@ -67,10 +75,10 @@ local function BindDrag(gui, move, scroller)
             move(i.Position)
         end
     end)
-    UserInputService.InputChanged:Connect(function(i)
+    Hook(UserInputService.InputChanged, function(i)
         if on and IsMove(i) then move(i.Position) end
     end)
-    UserInputService.InputEnded:Connect(function(i)
+    Hook(UserInputService.InputEnded, function(i)
         if on and IsPress(i) then
             on = false
             if scroller then scroller.ScrollingEnabled = true end
@@ -95,7 +103,7 @@ local drag = function(obj, latency, handle)
     handle.InputChanged:Connect(function(inp)
         if IsMove(inp) then dragInput = inp end
     end)
-    UserInputService.InputChanged:Connect(function(inp)
+    Hook(UserInputService.InputChanged, function(inp)
         if inp == dragInput and dragging then
             local d = inp.Position - start
             TweenService:Create(obj, TweenInfo.new(latency), {Position = UDim2.new(
@@ -138,10 +146,25 @@ local library = {
 }
 
 coroutine.wrap(function()
-    RunService.RenderStepped:Connect(function(v)
+    Hook(RunService.RenderStepped, function(v)
         library.fps = math.round(1/v)
     end)
 end)()
+
+library.Cleanups = {}
+function library:Unload()
+    for _, fn in ipairs(library.Cleanups) do pcall(fn) end
+    library.Cleanups = {}
+    for _, c in ipairs(CONNS) do pcall(function() c:Disconnect() end) end
+    CONNS = {}
+    friendListeners = {}
+    library.Friends = {}
+    local core = game:GetService("CoreGui")
+    for _, name in ipairs({"screen", "watermark", "Notifications", "introduction", "playerPanelHighlights"}) do
+        local g = core:FindFirstChild(name)
+        while g do g:Destroy() g = core:FindFirstChild(name) end
+    end
+end
 
 function library:RoundNumber(int, float) return tonumber(string.format("%." .. (int or 0) .. "f", float)) end
 function library:GetUsername() return Player.Name end
@@ -860,7 +883,7 @@ function library:Init(key)
     edge.Size = UDim2.new(0, 594, 0, 406)
 
     local CanChangeVisibility = true
-    UserInputService.InputBegan:Connect(function(input)
+    Hook(UserInputService.InputBegan, function(input)
         if CanChangeVisibility and input.KeyCode == key then
             edge.Visible = not edge.Visible
         end
@@ -1001,7 +1024,7 @@ function library:Init(key)
             scale.Scale = math.clamp(math.min(v.X / 640, v.Y / 440), 0.5, 1)
         end
         fit()
-        cam:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
+        Hook(cam:GetPropertyChangedSignal("ViewportSize"), fit)
     end
 
     local TabLibrary = { IsFirst = true, CurrentTab = "" }
@@ -1374,7 +1397,7 @@ function library:Init(key)
                         kbl.Text = KEY_SHORT[ChosenKey] or ChosenKey
                     end
                 end)
-                UserInputService.InputBegan:Connect(function(c, p)
+                Hook(UserInputService.InputBegan, function(c, p)
                     if not p and c.KeyCode.Name == ChosenKey and not ChatFocused() then
                         On = not On
                         TweenService:Create(toggleDesign, TweenTable["toggle_form"], {Size = On and UDim2.new(0, 12, 0, 12) or UDim2.new(0, 0, 0, 0)}):Play()
@@ -1418,7 +1441,7 @@ function library:Init(key)
             end
             rowBtn.MouseButton1Click:Connect(rebind)
             btn.MouseButton1Click:Connect(rebind)
-            UserInputService.InputBegan:Connect(function(c, p)
+            Hook(UserInputService.InputBegan, function(c, p)
                 if not p and c.KeyCode == ChosenKey and not ChatFocused() then
                     callback(ChosenKey.Name)
                 end
@@ -1854,6 +1877,7 @@ function library:Init(key)
                 Text = "selecione um jogador"})
 
             local current, viewing, following
+            local viewer = Components:NewPlayerViewer(text, nil, true)
             local buttons = {}
             local hls, hlConns = {}, {}
             local viewConn, followConn
@@ -1928,6 +1952,7 @@ function library:Init(key)
             local function pick(p)
                 local old = current
                 current = p
+                viewer:Set(p)
                 if old then styleButton(old) end
                 if p then styleButton(p) end
                 updateInfo()
@@ -1958,7 +1983,7 @@ function library:Init(key)
                         if h and cam then cam.CameraSubject = h end
                     end
                     apply()
-                    viewConn = p.CharacterAdded:Connect(function()
+                    viewConn = Hook(p.CharacterAdded, function()
                         task.wait(0.4)
                         if viewing == p then apply() end
                     end)
@@ -1978,11 +2003,12 @@ function library:Init(key)
                     if mh and mr then mh:MoveTo(mr.Position) end
                 end
                 if p then
-                    followConn = RunService.Heartbeat:Connect(function()
+                    followConn = Hook(RunService.Heartbeat, function()
                         local mh, tr = myHum(), tRoot(p)
                         if mh and tr then mh:MoveTo(tr.Position) end
                     end)
                 end
+                pcall(opts.OnFollow or function() end, p)
                 refreshButtons()
             end
 
@@ -1998,8 +2024,9 @@ function library:Init(key)
                     h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
                     h.Parent = hlFolder
                     hls[p] = h
-                    hlConns[p] = p.CharacterAdded:Connect(function(ch) if hls[p] then hls[p].Adornee = ch end end)
+                    hlConns[p] = Hook(p.CharacterAdded, function(ch) if hls[p] then hls[p].Adornee = ch end end)
                 end
+                pcall(opts.OnHighlight or function() end, p, on)
                 refreshButtons()
             end
 
@@ -2057,7 +2084,7 @@ function library:Init(key)
             local function rebuild()
                 for p, b in pairs(buttons) do b:Destroy() buttons[p] = nil end
                 for _, p in ipairs(Plrs:GetPlayers()) do addPlayer(p) end
-                if current and not buttons[current] then current = nil end
+                if current and not buttons[current] then current = nil viewer:Set(nil) end
                 updateInfo()
                 refreshButtons()
             end
@@ -2065,13 +2092,13 @@ function library:Init(key)
             search:GetPropertyChangedSignal("Text"):Connect(applyFilter)
             for _, p in ipairs(Plrs:GetPlayers()) do addPlayer(p) end
 
-            local c1 = Plrs.PlayerAdded:Connect(addPlayer)
-            local c2 = Plrs.PlayerRemoving:Connect(function(p)
+            local c1 = Hook(Plrs.PlayerAdded, addPlayer)
+            local c2 = Hook(Plrs.PlayerRemoving, function(p)
                 if buttons[p] then buttons[p]:Destroy() buttons[p] = nil end
                 if viewing == p then setView(nil) end
                 if following == p then setFollow(nil) end
                 setHighlight(p, false)
-                if current == p then current = nil updateInfo() refreshButtons() end
+                if current == p then current = nil viewer:Set(nil) updateInfo() refreshButtons() end
             end)
             local unFriend = library:OnFriendChanged(function()
                 for pl in pairs(buttons) do styleButton(pl) end
@@ -2079,19 +2106,25 @@ function library:Init(key)
             end)
 
             local acc = 0
-            local hb = RunService.Heartbeat:Connect(function(dt)
+            local hb = Hook(RunService.Heartbeat, function(dt)
                 acc = acc + dt
                 if acc < 0.25 then return end
                 acc = 0
                 if page.Visible and edge.Visible and current then updateInfo() end
             end)
 
-            frame.Destroying:Connect(function()
+            local cleaned = false
+            local function cleanup()
+                if cleaned then return end
+                cleaned = true
                 hb:Disconnect() c1:Disconnect() c2:Disconnect() unFriend()
                 setView(nil); setFollow(nil)
                 for p in pairs(hls) do setHighlight(p, false) end
                 hlFolder:Destroy()
-            end)
+                viewer:Remove()
+            end
+            library.Cleanups[#library.Cleanups + 1] = cleanup
+            frame.Destroying:Connect(cleanup)
 
             refreshButtons()
             UpdatePageSize()
@@ -2113,7 +2146,7 @@ function library:Init(key)
             return F
         end
 
-        function Components:NewPlayerViewer(text, callback)
+        function Components:NewPlayerViewer(text, callback, embedded)
             text = text or "jogador"
             callback = callback or function() end
             local LISTH = 150
@@ -2148,7 +2181,7 @@ function library:Init(key)
                 Font = Enum.Font.Code, Text = "", TextColor3 = Color3.fromRGB(198, 198, 198), TextSize = 14,
                 TextXAlignment = Enum.TextXAlignment.Left, RichText = true, ZIndex = 6})
             New("UIPadding", {Parent = header, PaddingLeft = UDim.new(0, 12), PaddingTop = UDim.new(0, 6)})
-            win.Visible = page.Visible
+            win.Visible = false
 
             local vp = New("ViewportFrame", {Parent = inner, Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1,
                 Ambient = Color3.fromRGB(190, 190, 190), LightColor = Color3.new(1, 1, 1),
@@ -2243,7 +2276,7 @@ function library:Init(key)
                 current = plr
                 if plr then
                     hook(plr.Character)
-                    table.insert(conns, plr.CharacterAdded:Connect(function(ch) hook(ch) dirty = true end))
+                    table.insert(conns, Hook(plr.CharacterAdded, function(ch) hook(ch) dirty = true end))
                     header.Text = plr.DisplayName
                 end
                 dirty = true
@@ -2263,14 +2296,14 @@ function library:Init(key)
                 b.MouseButton1Click:Connect(function() pick(p) end)
             end
             for _, p in ipairs(Plrs:GetPlayers()) do addPlayer(p) end
-            local c1 = Plrs.PlayerAdded:Connect(addPlayer)
-            local c2 = Plrs.PlayerRemoving:Connect(function(p)
+            local c1 = Hook(Plrs.PlayerAdded, addPlayer)
+            local c2 = Hook(Plrs.PlayerRemoving, function(p)
                 if buttons[p] then buttons[p]:Destroy() buttons[p] = nil end
                 if current == p then clear() current = nil info.Text = "" header.Text = "" end
             end)
 
-            local rs = RunService.RenderStepped:Connect(function(dt)
-                win.Visible = page.Visible
+            local rs = Hook(RunService.RenderStepped, function(dt)
+                win.Visible = page.Visible and current ~= nil and frame.Parent ~= nil
                 if not (page.Visible and edge.Visible) then return end
                 if dirty then
                     local ok, err = pcall(build)
@@ -2303,7 +2336,7 @@ function library:Init(key)
             end)
 
             local me = Plrs.LocalPlayer
-            if me then pick(me) end
+            if embedded then frame.Visible = false elseif me then pick(me) end
             UpdatePageSize()
 
             local F = {}
