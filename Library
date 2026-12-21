@@ -1170,7 +1170,7 @@ function library:Init(key)
             local toggle = Instance.new("Frame")
             local toggleDesign = Instance.new("Frame")
             local toggleLabel = Instance.new("TextLabel")
-            local Extras = Instance.new("Folder")
+            local Extras = Instance.new("Frame")
 
             toggleButton.Name = "toggleButton"
             toggleButton.Parent = page
@@ -1214,6 +1214,13 @@ function library:Init(key)
 
             Extras.Name = "Extras"
             Extras.Parent = toggleButton
+            Extras.BackgroundTransparency = 1
+            Extras.BorderSizePixel = 0
+            Extras.Active = false
+            Extras.Size = UDim2.new(1, 0, 1, 0)
+            New("UIListLayout", {Parent = Extras, FillDirection = Enum.FillDirection.Horizontal,
+                HorizontalAlignment = Enum.HorizontalAlignment.Right, VerticalAlignment = Enum.VerticalAlignment.Center,
+                SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 2)})
 
             CreateTween("toggle_form", 0.13)
             local On = default
@@ -1249,14 +1256,16 @@ function library:Init(key)
             function ToggleFunctions:SetFunction(new) callback = new or function() end return ToggleFunctions end
             function ToggleFunctions:AddKeybind(default_t)
                 default_t = default_t or Enum.KeyCode.P
-                local keybind = Instance.new("TextButton")
-                keybind.Name = "keybind"
-                keybind.Parent = Extras
-                keybind.Size = UDim2.new(0, 87, 0, 22)
-                keybind.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
-                keybind.Text = default_t.Name
-                keybind.TextColor3 = Color3.fromRGB(190, 190, 190)
+                local keybind = New("TextButton", {Name = "keybind", Parent = Extras, AutoButtonColor = false,
+                    BackgroundColor3 = Color3.fromRGB(50, 50, 50), Font = Enum.Font.Code, TextSize = 14,
+                    Text = default_t.Name, TextColor3 = Color3.fromRGB(190, 190, 190), Size = UDim2.new(0, 60, 0, 22)})
                 Round(keybind)
+                local function fitKb()
+                    local sz = TextService:GetTextSize(keybind.Text, 14, Enum.Font.Code, Vector2.new(math.huge, math.huge))
+                    keybind.Size = UDim2.new(0, math.max(sz.X + 12, 30), 0, 22)
+                end
+                keybind:GetPropertyChangedSignal("Text"):Connect(fitKb)
+                fitKb()
                 local ChosenKey = default_t.Name
                 keybind.MouseButton1Click:Connect(function()
                     keybind.Text = ". . ."
