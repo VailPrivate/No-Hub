@@ -153,6 +153,29 @@ function library:Rejoin() TeleportService:TeleportToPlaceInstance(library:GetPla
 function library:Copy(input) if syn then syn.write_clipboard(input) end end
 function library:UnlockFps(new) if syn then setfpscap(new) end end
 
+-- / amigos locais (marcação só no script; use library:IsFriend no ESP, aimbot etc.)
+library.Friends = {}
+local friendListeners = {}
+function library:IsFriend(plr) return plr ~= nil and library.Friends[plr.UserId] == true end
+function library:SetFriend(plr, state)
+    if not plr then return end
+    state = state ~= false
+    library.Friends[plr.UserId] = state or nil
+    for _, fn in pairs(friendListeners) do pcall(fn, plr, state) end
+end
+function library:OnFriendChanged(fn)
+    local token = {}
+    friendListeners[token] = fn
+    return function() friendListeners[token] = nil end
+end
+function library:GetFriends()
+    local t = {}
+    for _, p in ipairs(game:GetService("Players"):GetPlayers()) do
+        if library.Friends[p.UserId] then t[#t + 1] = p end
+    end
+    return t
+end
+
 function library:GetDay(type)
     if type == "word" then return os.date("%A")
     elseif type == "short" then return os.date("%a")
@@ -1769,6 +1792,308 @@ function library:Init(key)
             function F:Set(c) h, s, v = c:ToHSV(); update(true); return F end
             function F:Get() return Color3.fromHSV(h, s, v) end
             function F:SetFunction(new) callback = new or callback return F end
+            function F:Text(new) label.Text = new or text return F end
+            function F:Hide() frame.Visible = false return F end
+            function F:Show() frame.Visible = true return F end
+            function F:Remove() frame:Destroy() return F end
+            return F
+        end
+
+        -- painel de ações em jogadores: teleportar, ver (spectate), seguir, destacar, amigo, copiar nome/id
+        -- opts (opcional): {OnSelect = f(plr), OnTeleport = f(plr), OnView = f(plr|nil), OnFriend = f(plr, bool)}
+        function Components:NewPlayerPanel(text, opts)
+            if type(opts) == "function" then opts = {OnSelect = opts} end
+            opts = opts or {}
+            text = text or "jogador"
+            local Plrs = game:GetService("Players")
+            local FRIEND = Color3.fromRGB(70, 220, 120)
+            local GRAY = Color3.fromRGB(170, 170, 170)
+            local LISTH = 110
+
+            local frame = New("Frame", {Name = "playerPanelFrame", Parent = page, BackgroundTransparency = 1,
+                Size = UDim2.new(0, 396, 0, 264)})
+            local label = New("TextLabel", {Parent = frame, BackgroundTransparency = 1, Size = UDim2.new(0, 396, 0, 24),
+                Font = Enum.Font.Code, Text = text, TextColor3 = Color3.fromRGB(190, 190, 190), TextSize = 14,
+                TextXAlignment = Enum.TextXAlignment.Left, RichText = true})
+            New("UIPadding", {Parent = label, PaddingLeft = UDim.new(0, 2), PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6)})
+
+            -- busca
+            local sbox = New("Frame", {Parent = frame, Position = UDim2.new(0, 0, 0, 24), Size = UDim2.new(0, 396, 0, 22),
+                BackgroundColor3 = Color3.fromRGB(60, 60, 60)})
+            Round(sbox)
+            local sinner = New("Frame", {Parent = sbox, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0),
+                Size = UDim2.new(1, -2, 1, -2), BackgroundColor3 = Color3.new(1, 1, 1)})
+            Round(sinner); DarkGrad(sinner)
+            local search = New("TextBox", {Parent = sinner, BackgroundTransparency = 1, Position = UDim2.new(0, 6, 0, 0),
+                Size = UDim2.new(1, -12, 1, 0), Font = Enum.Font.Code, TextSize = 14, Text = "",
+                PlaceholderText = "buscar jogador...", PlaceholderColor3 = Color3.fromRGB(140, 140, 140),
+                TextColor3 = Color3.fromRGB(190, 190, 190), TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false})
+
+            -- lista
+            local list = New("ScrollingFrame", {Parent = frame, Position = UDim2.new(0, 0, 0, 50), Size = UDim2.new(0, 396, 0, LISTH),
+                BackgroundColor3 = Color3.fromRGB(30, 30, 30), BorderSizePixel = 0, ScrollBarThickness = 1,
+                ScrollBarImageColor3 = PURPLE, CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+                Active = true, BottomImage = "http://www.roblox.com/asset/?id=3062506202",
+                MidImage = "http://www.roblox.com/asset/?id=3062506202", TopImage = "http://www.roblox.com/asset/?id=3062506202"})
+            Round(list)
+            New("UIListLayout", {Parent = list, SortOrder = Enum.SortOrder.Name})
+            New("UIPadding", {Parent = list, PaddingLeft = UDim.new(0, 6), PaddingTop = UDim.new(0, 2)})
+
+            -- informações do jogador selecionado
+            local info = New("TextLabel", {Parent = frame, BackgroundTransparency = 1, Position = UDim2.new(0, 2, 0, 164),
+                Size = UDim2.new(0, 392, 0, 46), Font = Enum.Font.Code, TextSize = 13, TextColor3 = Color3.fromRGB(150, 150, 150),
+                TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true,
+                Text = "selecione um jogador"})
+
+            local current, viewing, following
+            local buttons = {}
+            local hls, hlConns = {}, {}
+            local viewConn, followConn
+
+            local function myChar() return Player.Character end
+            local function myRoot() local c = myChar() return c and c:FindFirstChild("HumanoidRootPart") end
+            local function myHum() local c = myChar() return c and c:FindFirstChildOfClass("Humanoid") end
+            local function tRoot(p) local c = p and p.Character return c and c:FindFirstChild("HumanoidRootPart") end
+            local function tHum(p) local c = p and p.Character return c and c:FindFirstChildOfClass("Humanoid") end
+            local function clip(str)
+                local f = setclipboard or toclipboard or (syn and syn.write_clipboard)
+                if f then pcall(f, str) return true end
+                return false
+            end
+
+            local hlFolder = Instance.new("Folder")
+            hlFolder.Name = "playerPanelHighlights"
+            hlFolder.Parent = CoreGuiService
+
+            -- botões de ação (4 por linha)
+            local lblTp, lblView, lblFollow, lblHl, lblFriend, lblName, lblId, lblRefresh
+            local function makeAction(i, txt, fn)
+                local col, row = (i - 1) % 4, math.floor((i - 1) / 4)
+                local b = New("TextButton", {Parent = frame, AutoButtonColor = false, Text = "",
+                    BackgroundColor3 = Color3.fromRGB(50, 50, 50), Position = UDim2.new(0, col * 100, 0, 214 + row * 26),
+                    Size = UDim2.new(0, 96, 0, 22)})
+                Round(b)
+                local inn = New("Frame", {Parent = b, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0),
+                    Size = UDim2.new(1, -2, 1, -2), BackgroundColor3 = Color3.new(1, 1, 1)})
+                Round(inn); DarkGrad(inn)
+                local l = New("TextLabel", {Parent = inn, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 0),
+                    Font = Enum.Font.Code, TextSize = 13, TextColor3 = Color3.fromRGB(190, 190, 190), Text = txt,
+                    TextTruncate = Enum.TextTruncate.AtEnd})
+                b.MouseEnter:Connect(function() TweenService:Create(b, TweenTable["hover"], {BackgroundColor3 = Color3.fromRGB(60, 60, 60)}):Play() end)
+                b.MouseLeave:Connect(function() TweenService:Create(b, TweenTable["hover"], {BackgroundColor3 = Color3.fromRGB(50, 50, 50)}):Play() end)
+                b.MouseButton1Click:Connect(fn)
+                return l
+            end
+
+            local function styleButton(p)
+                local b = buttons[p]
+                if not b then return end
+                b.Text = (library:IsFriend(p) and "[amigo] " or "") .. p.DisplayName .. " (@" .. p.Name .. ")"
+                b.TextColor3 = (p == current) and PURPLE or (library:IsFriend(p) and FRIEND or GRAY)
+            end
+
+            local function refreshButtons()
+                lblView.Text = (current and viewing == current) and "Parar ver" or "Ver"
+                lblFollow.Text = (current and following == current) and "Parar" or "Seguir"
+                lblHl.Text = (current and hls[current]) and "Remover" or "Destacar"
+                local fr = current and library:IsFriend(current)
+                lblFriend.Text = fr and "Amigo: sim" or "Amigo: não"
+                lblFriend.TextColor3 = fr and FRIEND or Color3.fromRGB(190, 190, 190)
+            end
+
+            local function updateInfo()
+                if not current then info.Text = "selecione um jogador" return end
+                local h, r, mr = tHum(current), tRoot(current), myRoot()
+                local dist = (r and mr) and (math.floor((r.Position - mr.Position).Magnitude) .. " st") or "?"
+                local hp = h and (math.floor(h.Health) .. "/" .. math.floor(h.MaxHealth)) or "-"
+                local team = current.Team and current.Team.Name or "sem time"
+                local tools = {}
+                local bp = current:FindFirstChildOfClass("Backpack")
+                if bp then for _, t in ipairs(bp:GetChildren()) do if t:IsA("Tool") then tools[#tools + 1] = t.Name end end end
+                local c = current.Character
+                if c then for _, t in ipairs(c:GetChildren()) do if t:IsA("Tool") then tools[#tools + 1] = t.Name .. "*" end end end
+                info.Text = current.DisplayName .. " (@" .. current.Name .. ") | id " .. current.UserId ..
+                    "\nvida " .. hp .. " | dist " .. dist .. " | time " .. team ..
+                    "\nferramentas: " .. (#tools > 0 and table.concat(tools, ", ") or "nenhuma")
+            end
+
+            local function pick(p)
+                local old = current
+                current = p
+                if old then styleButton(old) end
+                if p then styleButton(p) end
+                updateInfo()
+                refreshButtons()
+                if p then pcall(opts.OnSelect or function() end, p) end
+            end
+
+            -- ações
+            local function doTeleport(p)
+                p = p or current
+                if not p then return false end
+                local tr, mr = tRoot(p), myRoot()
+                if tr and mr then
+                    mr.CFrame = tr.CFrame * CFrame.new(0, 0, 3)
+                    pcall(opts.OnTeleport or function() end, p)
+                    return true
+                end
+                return false
+            end
+
+            local function setView(p)
+                viewing = p
+                if viewConn then viewConn:Disconnect() viewConn = nil end
+                local cam = Workspace.CurrentCamera
+                if p then
+                    local function apply()
+                        local h = tHum(p)
+                        if h and cam then cam.CameraSubject = h end
+                    end
+                    apply()
+                    viewConn = p.CharacterAdded:Connect(function()
+                        task.wait(0.4)
+                        if viewing == p then apply() end
+                    end)
+                else
+                    local h = myHum()
+                    if h and cam then cam.CameraSubject = h end
+                end
+                pcall(opts.OnView or function() end, p)
+                refreshButtons()
+            end
+
+            local function setFollow(p)
+                following = p
+                if followConn then followConn:Disconnect() followConn = nil end
+                if p then
+                    followConn = RunService.Heartbeat:Connect(function()
+                        local mh, tr = myHum(), tRoot(p)
+                        if mh and tr then mh:MoveTo(tr.Position) end
+                    end)
+                end
+                refreshButtons()
+            end
+
+            local function setHighlight(p, on)
+                if hls[p] then hls[p]:Destroy() hls[p] = nil end
+                if hlConns[p] then hlConns[p]:Disconnect() hlConns[p] = nil end
+                if on then
+                    local h = Instance.new("Highlight")
+                    h.Adornee = p.Character
+                    h.FillColor = PURPLE
+                    h.OutlineColor = Color3.new(1, 1, 1)
+                    h.FillTransparency = 0.5
+                    h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                    h.Parent = hlFolder
+                    hls[p] = h
+                    hlConns[p] = p.CharacterAdded:Connect(function(ch) if hls[p] then hls[p].Adornee = ch end end)
+                end
+                refreshButtons()
+            end
+
+            local function setFriend(p, state)
+                p = p or current
+                if not p then return end
+                if state == nil then state = not library:IsFriend(p) end
+                library:SetFriend(p, state)
+                pcall(opts.OnFriend or function() end, p, state)
+            end
+
+            local function flash(l, msg, orig)
+                l.Text = msg
+                task.delay(1, function() if l.Parent then l.Text = orig end end)
+            end
+
+            lblTp = makeAction(1, "Teleportar", function() doTeleport() end)
+            lblView = makeAction(2, "Ver", function()
+                if not current then return end
+                setView(viewing == current and nil or current)
+            end)
+            lblFollow = makeAction(3, "Seguir", function()
+                if not current then return end
+                setFollow(following == current and nil or current)
+            end)
+            lblHl = makeAction(4, "Destacar", function()
+                if current then setHighlight(current, not hls[current]) end
+            end)
+            lblFriend = makeAction(5, "Amigo: não", function() setFriend() end)
+            lblName = makeAction(6, "Copiar nome", function()
+                if current then flash(lblName, clip(current.Name) and "Copiado!" or "sem clipboard", "Copiar nome") end
+            end)
+            lblId = makeAction(7, "Copiar ID", function()
+                if current then flash(lblId, clip(tostring(current.UserId)) and "Copiado!" or "sem clipboard", "Copiar ID") end
+            end)
+
+            -- lista
+            local function applyFilter()
+                local q = search.Text:lower()
+                for p, b in pairs(buttons) do
+                    b.Visible = q == "" or p.Name:lower():find(q, 1, true) ~= nil or p.DisplayName:lower():find(q, 1, true) ~= nil
+                end
+            end
+            local function addPlayer(p)
+                if p == Player or buttons[p] then return end
+                local b = New("TextButton", {Name = p.Name:lower(), Parent = list, BackgroundTransparency = 1,
+                    Size = UDim2.new(1, -8, 0, 20), AutoButtonColor = false, Font = Enum.Font.Code, TextSize = 14,
+                    Text = "", TextColor3 = GRAY, TextXAlignment = Enum.TextXAlignment.Left,
+                    TextTruncate = Enum.TextTruncate.AtEnd})
+                buttons[p] = b
+                b.MouseButton1Click:Connect(function() pick(p) end)
+                styleButton(p)
+                applyFilter()
+            end
+            local function rebuild()
+                for p, b in pairs(buttons) do b:Destroy() buttons[p] = nil end
+                for _, p in ipairs(Plrs:GetPlayers()) do addPlayer(p) end
+                if current and not buttons[current] then current = nil end
+                updateInfo()
+                refreshButtons()
+            end
+            lblRefresh = makeAction(8, "Atualizar", rebuild)
+            search:GetPropertyChangedSignal("Text"):Connect(applyFilter)
+            for _, p in ipairs(Plrs:GetPlayers()) do addPlayer(p) end
+
+            local c1 = Plrs.PlayerAdded:Connect(addPlayer)
+            local c2 = Plrs.PlayerRemoving:Connect(function(p)
+                if buttons[p] then buttons[p]:Destroy() buttons[p] = nil end
+                if viewing == p then setView(nil) end
+                if following == p then setFollow(nil) end
+                setHighlight(p, false)
+                if current == p then current = nil updateInfo() refreshButtons() end
+            end)
+            local unFriend = library:OnFriendChanged(function(p)
+                styleButton(p)
+                refreshButtons()
+            end)
+
+            local acc = 0
+            local hb = RunService.Heartbeat:Connect(function(dt)
+                acc = acc + dt
+                if acc < 0.25 then return end
+                acc = 0
+                if page.Visible and edge.Visible and current then updateInfo() end
+            end)
+
+            frame.Destroying:Connect(function()
+                hb:Disconnect() c1:Disconnect() c2:Disconnect() unFriend()
+                setView(nil); setFollow(nil)
+                for p in pairs(hls) do setHighlight(p, false) end
+                hlFolder:Destroy()
+            end)
+
+            refreshButtons()
+            UpdatePageSize()
+
+            local F = {}
+            function F:Set(p) pick(p) return F end
+            function F:Get() return current end
+            function F:Teleport(p) doTeleport(p) return F end
+            function F:View(p) setView(p) return F end
+            function F:Follow(p) setFollow(p) return F end
+            function F:Highlight(p, on) setHighlight(p or current, on ~= false) return F end
+            function F:Friend(p, state) setFriend(p, state) return F end
+            function F:IsFriend(p) return library:IsFriend(p or current) end
+            function F:Refresh() rebuild() return F end
             function F:Text(new) label.Text = new or text return F end
             function F:Hide() frame.Visible = false return F end
             function F:Show() frame.Visible = true return F end
