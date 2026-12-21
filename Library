@@ -1111,6 +1111,37 @@ function library:Init(key)
         TabLibrary.IsFirst = false
         CreateTween("hover", 0.16)
         local Components = {}
+        local target = page -- onde os componentes são criados (página ou coluna)
+
+        -- duas colunas com linha vertical: c:Left(), c:Right(), c:End()
+        function Components:NewColumns()
+            local row = New("Frame", {Name = "columnsFrame", Parent = page, BackgroundTransparency = 1,
+                Size = UDim2.new(1, -4, 0, 0)})
+            local function column(pos)
+                local c = New("Frame", {Parent = row, BackgroundTransparency = 1, Position = pos,
+                    Size = UDim2.new(0.5, -8, 1, 0)})
+                local layout = New("UIListLayout", {Parent = c, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 4)})
+                return c, layout
+            end
+            local left, leftLayout = column(UDim2.new(0, 0, 0, 0))
+            local right, rightLayout = column(UDim2.new(0.5, 8, 0, 0))
+            New("Frame", {Parent = row, Position = UDim2.new(0.5, 0, 0, 0), Size = UDim2.new(0, 1, 1, 0),
+                BackgroundColor3 = Color3.fromRGB(60, 60, 60), BorderSizePixel = 0})
+            local function fit()
+                local k = page.AbsoluteSize.X / page.Size.X.Offset -- UIScale
+                if k <= 0 then k = 1 end
+                local h = math.max(leftLayout.AbsoluteContentSize.Y, rightLayout.AbsoluteContentSize.Y) / k
+                row.Size = UDim2.new(1, -4, 0, math.ceil(h))
+                UpdatePageSize()
+            end
+            leftLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(fit)
+            rightLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(fit)
+            local C = {}
+            function C:Left() target = left return C end
+            function C:Right() target = right return C end
+            function C:End() target = page fit() return C end
+            return C
+        end
 
         function Components:NewLabel(text, alignment)
             text = text or "label"
@@ -1118,11 +1149,11 @@ function library:Init(key)
             local label = Instance.new("TextLabel")
             local labelPadding = Instance.new("UIPadding")
             label.Name = "label"
-            label.Parent = page
+            label.Parent = target
             label.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
             label.BackgroundTransparency = 1.000
             label.Position = UDim2.new(0.00499999989, 0, 0, 0)
-            label.Size = UDim2.new(0, 396, 0, 24)
+            label.Size = UDim2.new(1, -4, 0, 24)
             label.Font = Enum.Font.Code
             label.Text = text
             label.TextColor3 = Color3.fromRGB(190, 190, 190)
@@ -1167,10 +1198,10 @@ function library:Init(key)
             local buttonLabel = Instance.new("TextLabel")
 
             buttonFrame.Name = "buttonFrame"
-            buttonFrame.Parent = page
+            buttonFrame.Parent = target
             buttonFrame.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
             buttonFrame.BackgroundTransparency = 1.000
-            buttonFrame.Size = UDim2.new(0, 396, 0, 24)
+            buttonFrame.Size = UDim2.new(1, -4, 0, 24)
             buttonLayout.Name = "buttonLayout"
             buttonLayout.Parent = buttonFrame
             buttonLayout.FillDirection = Enum.FillDirection.Horizontal
@@ -1182,7 +1213,7 @@ function library:Init(key)
             button.Name = "button"
             button.Parent = buttonFrame
             button.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
-            button.Size = UDim2.new(0, 396, 0, 24)
+            button.Size = UDim2.new(1, 0, 0, 24)
             button.AutoButtonColor = false
             button.Font = Enum.Font.SourceSans
             button.Text = ""
@@ -1196,7 +1227,7 @@ function library:Init(key)
             buttonBackground.AnchorPoint = Vector2.new(0.5, 0.5)
             buttonBackground.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
             buttonBackground.Position = UDim2.new(0.5, 0, 0.5, 0)
-            buttonBackground.Size = UDim2.new(0, 394, 0, 22)
+            buttonBackground.Size = UDim2.new(1, -2, 0, 22)
             buttonGradient.Color = ColorSequence.new{ColorSequenceKeypoint.new(0.00, Color3.fromRGB(34, 34, 34)), ColorSequenceKeypoint.new(1.00, Color3.fromRGB(28, 28, 28))}
             buttonGradient.Rotation = 90
             buttonGradient.Name = "buttonGradient"
@@ -1211,7 +1242,7 @@ function library:Init(key)
             buttonLabel.BackgroundTransparency = 1.000
             buttonLabel.ClipsDescendants = true
             buttonLabel.Position = UDim2.new(0.5, 0, 0.5, 0)
-            buttonLabel.Size = UDim2.new(0, 394, 0, 22)
+            buttonLabel.Size = UDim2.new(1, -2, 0, 22)
             buttonLabel.Font = Enum.Font.Code
             buttonLabel.Text = text
             buttonLabel.TextColor3 = Color3.fromRGB(190, 190, 190)
@@ -1244,11 +1275,11 @@ function library:Init(key)
             local rightBar = Instance.new("Frame")
 
             sectionFrame.Name = "sectionFrame"
-            sectionFrame.Parent = page
+            sectionFrame.Parent = target
             sectionFrame.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
             sectionFrame.BackgroundTransparency = 1.000
             sectionFrame.ClipsDescendants = true
-            sectionFrame.Size = UDim2.new(0, 396, 0, 18)
+            sectionFrame.Size = UDim2.new(1, -4, 0, 18)
             sectionLayout.Name = "sectionLayout"
             sectionLayout.Parent = sectionFrame
             sectionLayout.FillDirection = Enum.FillDirection.Horizontal
@@ -1272,7 +1303,7 @@ function library:Init(key)
             rightBar.Name = "rightBar"
             rightBar.Parent = sectionFrame
             rightBar.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
-            rightBar.Size = UDim2.new(0, 403, 0, 1)
+            rightBar.Size = UDim2.new(1, 0, 0, 1)
             local sz = TextService:GetTextSize(sectionLabel.Text, sectionLabel.TextSize, sectionLabel.Font, Vector2.new(math.huge,math.huge))
             sectionLabel.Size = UDim2.new(0, sz.X, 0, 18)
             UpdatePageSize()
@@ -1302,9 +1333,9 @@ function library:Init(key)
             local Extras = Instance.new("Frame")
 
             toggleButton.Name = "toggleButton"
-            toggleButton.Parent = page
+            toggleButton.Parent = target
             toggleButton.BackgroundTransparency = 1.000
-            toggleButton.Size = UDim2.new(0, 396, 0, 22)
+            toggleButton.Size = UDim2.new(1, -4, 0, 22)
             toggleButton.Text = ""
 
             toggleEdge.Name = "toggleEdge"
@@ -1332,8 +1363,8 @@ function library:Init(key)
             toggleLabel.Name = "toggleLabel"
             toggleLabel.Parent = toggleButton
             toggleLabel.BackgroundTransparency = 1.000
-            toggleLabel.Position = UDim2.new(0.0454545468, 0, 0, 0)
-            toggleLabel.Size = UDim2.new(0, 377, 0, 22)
+            toggleLabel.Position = UDim2.new(0, 18, 0, 0)
+            toggleLabel.Size = UDim2.new(1, -18, 0, 22)
             toggleLabel.Font = Enum.Font.Code
             toggleLabel.Text = text
             toggleLabel.TextColor3 = Color3.fromRGB(190, 190, 190)
@@ -1418,8 +1449,8 @@ function library:Init(key)
             text = text or "keybind"
             default = default or Enum.KeyCode.P
             callback = callback or function() end
-            local frame = New("Frame", {Name = "keybindFrame", Parent = page, BackgroundTransparency = 1,
-                ClipsDescendants = true, Size = UDim2.new(0, 396, 0, 24)})
+            local frame = New("Frame", {Name = "keybindFrame", Parent = target, BackgroundTransparency = 1,
+                ClipsDescendants = true, Size = UDim2.new(1, -4, 0, 24)})
             -- linha inteira clicável (igual ao oficial)
             local rowBtn = New("TextButton", {Name = "keybindButton", Parent = frame, BackgroundTransparency = 1,
                 Size = UDim2.new(1, 0, 1, 0), AutoButtonColor = false, Text = ""})
@@ -1469,7 +1500,7 @@ function library:Init(key)
             autoclear = autoclear or false
             callback = callback or function() end
 
-            local frame = New("Frame", {Name = "textboxFrame", Parent = page, BackgroundTransparency = 1, Size = UDim2.new(0, 396, 0, 24)})
+            local frame = New("Frame", {Name = "textboxFrame", Parent = target, BackgroundTransparency = 1, Size = UDim2.new(1, -4, 0, 24)})
             local label = New("TextLabel", {Parent = frame, BackgroundTransparency = 1, Size = UDim2.new(0, 220, 0, 24),
                 Font = Enum.Font.Code, Text = text, TextColor3 = Color3.fromRGB(190, 190, 190), TextSize = 14,
                 TextXAlignment = Enum.TextXAlignment.Left})
@@ -1520,18 +1551,18 @@ function library:Init(key)
             values.default = values.default or values.min
             callback = callback or function() end
 
-            local sliderFrame = New("Frame", {Name = "sliderFrame", Parent = page, BackgroundTransparency = 1,
-                ClipsDescendants = true, Size = UDim2.new(0, 396, 0, 46)})
-            local label = New("TextLabel", {Parent = sliderFrame, BackgroundTransparency = 1, Size = UDim2.new(0, 396, 0, 24),
+            local sliderFrame = New("Frame", {Name = "sliderFrame", Parent = target, BackgroundTransparency = 1,
+                ClipsDescendants = true, Size = UDim2.new(1, -4, 0, 46)})
+            local label = New("TextLabel", {Parent = sliderFrame, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 24),
                 Font = Enum.Font.Code, Text = text, TextColor3 = Color3.fromRGB(190, 190, 190), TextSize = 14,
                 TextXAlignment = Enum.TextXAlignment.Left, RichText = true})
             New("UIPadding", {Parent = label, PaddingLeft = UDim.new(0, 2), PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6)})
 
             local sliderBackground = New("Frame", {Parent = sliderFrame, Position = UDim2.new(0, 0, 0, 28),
-                Size = UDim2.new(0, 396, 0, 14), BackgroundColor3 = Color3.fromRGB(60, 60, 60), BorderSizePixel = 0})
+                Size = UDim2.new(1, 0, 0, 14), BackgroundColor3 = Color3.fromRGB(60, 60, 60), BorderSizePixel = 0})
             Round(sliderBackground)
             local bgInner = New("Frame", {Parent = sliderBackground, AnchorPoint = Vector2.new(0.5, 0.5),
-                Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.new(0, 394, 0, 12), BackgroundColor3 = Color3.new(1, 1, 1)})
+                Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.new(1, -2, 0, 12), BackgroundColor3 = Color3.new(1, 1, 1)})
             Round(bgInner); DarkGrad(bgInner)
 
             local sliderIndicator = New("Frame", {Parent = sliderBackground, Size = UDim2.new(0, 0, 0, 12),
@@ -1592,18 +1623,18 @@ function library:Init(key)
                 for _, v in ipairs(default) do selected[v] = true end
             end
 
-            local frame = New("Frame", {Name = "dropdownFrame", Parent = page, BackgroundTransparency = 1,
-                ClipsDescendants = true, Size = UDim2.new(0, 396, 0, 46)})
-            local label = New("TextLabel", {Parent = frame, BackgroundTransparency = 1, Size = UDim2.new(0, 396, 0, 24),
+            local frame = New("Frame", {Name = "dropdownFrame", Parent = target, BackgroundTransparency = 1,
+                ClipsDescendants = true, Size = UDim2.new(1, -4, 0, 46)})
+            local label = New("TextLabel", {Parent = frame, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 24),
                 Font = Enum.Font.Code, Text = text, TextColor3 = Color3.fromRGB(190, 190, 190), TextSize = 14,
                 TextXAlignment = Enum.TextXAlignment.Left, RichText = true})
             New("UIPadding", {Parent = label, PaddingLeft = UDim.new(0, 2), PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6)})
 
-            local head = New("TextButton", {Parent = frame, Position = UDim2.new(0, 0, 0, 24), Size = UDim2.new(0, 396, 0, 22),
+            local head = New("TextButton", {Parent = frame, Position = UDim2.new(0, 0, 0, 24), Size = UDim2.new(1, 0, 0, 22),
                 BackgroundColor3 = Color3.fromRGB(60, 60, 60), AutoButtonColor = false, Text = ""})
             Round(head)
             local inner = New("Frame", {Parent = head, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0),
-                Size = UDim2.new(0, 394, 0, 20), BackgroundColor3 = Color3.new(1, 1, 1)})
+                Size = UDim2.new(1, -2, 0, 20), BackgroundColor3 = Color3.new(1, 1, 1)})
             Round(inner); DarkGrad(inner)
             local cur = New("TextLabel", {Parent = inner, BackgroundTransparency = 1, Position = UDim2.new(0, 6, 0, 0),
                 Size = UDim2.new(1, -28, 1, 0), Font = Enum.Font.Code, TextSize = 14, Text = "",
@@ -1612,7 +1643,7 @@ function library:Init(key)
             local arrow = New("TextLabel", {Parent = inner, BackgroundTransparency = 1, Position = UDim2.new(1, -20, 0, 0),
                 Size = UDim2.new(0, 20, 1, 0), Font = Enum.Font.Code, TextSize = 14, Text = "+", TextColor3 = PURPLE})
 
-            local listFrame = New("ScrollingFrame", {Parent = frame, Position = UDim2.new(0, 0, 0, 48), Size = UDim2.new(0, 396, 0, 0),
+            local listFrame = New("ScrollingFrame", {Parent = frame, Position = UDim2.new(0, 0, 0, 48), Size = UDim2.new(1, 0, 0, 0),
                 BackgroundColor3 = Color3.fromRGB(30, 30, 30), BorderSizePixel = 0, ScrollBarThickness = 1,
                 ScrollBarImageColor3 = PURPLE, CanvasSize = UDim2.new(0, 0, 0, 0),
                 AutomaticCanvasSize = Enum.AutomaticSize.Y, Active = true,
@@ -1648,8 +1679,8 @@ function library:Init(key)
             end
             local function resize()
                 local h = math.min(#list * 20, 100)
-                TweenService:Create(frame, TweenTable["dropdown"], {Size = UDim2.new(0, 396, 0, open and 48 + h or 46)}):Play()
-                TweenService:Create(listFrame, TweenTable["dropdown"], {Size = UDim2.new(0, 396, 0, open and h or 0)}):Play()
+                TweenService:Create(frame, TweenTable["dropdown"], {Size = UDim2.new(1, 0, 0, open and 48 + h or 46)}):Play()
+                TweenService:Create(listFrame, TweenTable["dropdown"], {Size = UDim2.new(1, 0, 0, open and h or 0)}):Play()
                 arrow.Text = open and "-" or "+"
             end
             local function addOption(name)
@@ -1714,8 +1745,8 @@ function library:Init(key)
         function Components:NewSeperator(text, orientation, height)
             local vertical = orientation == "vertical"
             height = height or 40
-            local frame = New("Frame", {Name = "separatorFrame", Parent = page, BackgroundTransparency = 1,
-                ClipsDescendants = true, Size = UDim2.new(0, 396, 0, vertical and height or (text and 18 or 12))})
+            local frame = New("Frame", {Name = "separatorFrame", Parent = target, BackgroundTransparency = 1,
+                ClipsDescendants = true, Size = UDim2.new(1, -4, 0, vertical and height or (text and 18 or 12))})
             New("UIListLayout", {Parent = frame, FillDirection = Enum.FillDirection.Horizontal,
                 SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Center,
                 HorizontalAlignment = vertical and Enum.HorizontalAlignment.Center or Enum.HorizontalAlignment.Left,
@@ -1729,7 +1760,7 @@ function library:Init(key)
                 lbl.Size = UDim2.new(0, sz.X, 0, 18)
             end
             New("Frame", {Name = "rightBar", Parent = frame, BackgroundColor3 = Color3.fromRGB(60, 60, 60),
-                BorderSizePixel = 0, Size = vertical and UDim2.new(0, 1, 1, 0) or UDim2.new(0, 403, 0, 1)})
+                BorderSizePixel = 0, Size = vertical and UDim2.new(0, 1, 1, 0) or UDim2.new(1, 0, 0, 1)})
             UpdatePageSize()
             local F = {}
             function F:Text(new)
@@ -1754,9 +1785,9 @@ function library:Init(key)
             callback = callback or function() end
             local h, s, v = default:ToHSV()
 
-            local frame = New("Frame", {Name = "colorFrame", Parent = page, BackgroundTransparency = 1,
-                ClipsDescendants = true, Size = UDim2.new(0, 396, 0, 24)})
-            local label = New("TextLabel", {Parent = frame, BackgroundTransparency = 1, Size = UDim2.new(0, 396, 0, 24),
+            local frame = New("Frame", {Name = "colorFrame", Parent = target, BackgroundTransparency = 1,
+                ClipsDescendants = true, Size = UDim2.new(1, -4, 0, 24)})
+            local label = New("TextLabel", {Parent = frame, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 24),
                 Font = Enum.Font.Code, Text = text, TextColor3 = Color3.fromRGB(190, 190, 190), TextSize = 14,
                 TextXAlignment = Enum.TextXAlignment.Left, RichText = true})
             New("UIPadding", {Parent = label, PaddingLeft = UDim.new(0, 2), PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6)})
@@ -1766,7 +1797,7 @@ function library:Init(key)
             Round(preview)
             New("UIStroke", {Parent = preview, Color = Color3.fromRGB(60, 60, 60)})
 
-            local sv = New("Frame", {Parent = frame, Position = UDim2.new(0, 0, 0, 28), Size = UDim2.new(0, 396, 0, 110),
+            local sv = New("Frame", {Parent = frame, Position = UDim2.new(0, 0, 0, 28), Size = UDim2.new(1, 0, 0, 110),
                 BackgroundColor3 = Color3.fromHSV(h, 1, 1), BorderSizePixel = 0, ClipsDescendants = true})
             Round(sv)
             local white = New("Frame", {Parent = sv, Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0})
@@ -1780,7 +1811,7 @@ function library:Init(key)
             New("UICorner", {CornerRadius = UDim.new(1, 0), Parent = cursor})
             New("UIStroke", {Parent = cursor, Color = Color3.new(0, 0, 0), Thickness = 1})
 
-            local hue = New("Frame", {Parent = frame, Position = UDim2.new(0, 0, 0, 144), Size = UDim2.new(0, 396, 0, 14),
+            local hue = New("Frame", {Parent = frame, Position = UDim2.new(0, 0, 0, 144), Size = UDim2.new(1, 0, 0, 14),
                 BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0})
             Round(hue)
             New("UIGradient", {Parent = hue, Color = ColorSequence.new{
@@ -1816,7 +1847,7 @@ function library:Init(key)
             local open = false
             preview.MouseButton1Click:Connect(function()
                 open = not open
-                TweenService:Create(frame, TweenTable["dropdown"], {Size = UDim2.new(0, 396, 0, open and 164 or 24)}):Play()
+                TweenService:Create(frame, TweenTable["dropdown"], {Size = UDim2.new(1, 0, 0, open and 164 or 24)}):Play()
             end)
 
             update(true)
@@ -1838,7 +1869,7 @@ function library:Init(key)
         function Components:NewPlayerPanel(text, opts)
             if type(opts) == "function" then opts = {OnSelect = opts} end
             opts = opts or {}
-            text = text or "jogador"
+            text = text or "player"
             local Plrs = game:GetService("Players")
             local GRAY = Color3.fromRGB(170, 170, 170)
             local LISTH = 110
@@ -1859,7 +1890,7 @@ function library:Init(key)
             Round(sinner); DarkGrad(sinner)
             local search = New("TextBox", {Parent = sinner, BackgroundTransparency = 1, Position = UDim2.new(0, 6, 0, 0),
                 Size = UDim2.new(1, -12, 1, 0), Font = Enum.Font.Code, TextSize = 14, Text = "",
-                PlaceholderText = "buscar jogador...", PlaceholderColor3 = Color3.fromRGB(140, 140, 140),
+                PlaceholderText = "search player...", PlaceholderColor3 = Color3.fromRGB(140, 140, 140),
                 TextColor3 = Color3.fromRGB(190, 190, 190), TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false})
 
             -- lista
@@ -1876,7 +1907,7 @@ function library:Init(key)
             local info = New("TextLabel", {Parent = frame, BackgroundTransparency = 1, Position = UDim2.new(0, 2, 0, 164),
                 Size = UDim2.new(0, 392, 0, 46), Font = Enum.Font.Code, TextSize = 13, TextColor3 = Color3.fromRGB(150, 150, 150),
                 TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true,
-                Text = "selecione um jogador"})
+                Text = "select a player"})
 
             local current, viewing, following
             local viewer = Components:NewPlayerViewer(text, nil, true)
@@ -1922,33 +1953,33 @@ function library:Init(key)
             local function styleButton(p)
                 local b = buttons[p]
                 if not b then return end
-                b.Text = (library:IsFriend(p) and "[amigo] " or "") .. p.DisplayName .. " (@" .. p.Name .. ")"
+                b.Text = (library:IsFriend(p) and "[friend] " or "") .. p.DisplayName .. " @" .. p.Name
                 b.TextColor3 = (p == current) and PURPLE or (library:IsFriend(p) and library.FriendColor or GRAY)
             end
 
             local function refreshButtons()
-                lblView.Text = (current and viewing == current) and "Parar ver" or "Ver"
-                lblFollow.Text = (current and following == current) and "Parar" or "Seguir"
-                lblHl.Text = (current and hls[current]) and "Remover" or "Destacar"
+                lblView.Text = (current and viewing == current) and "Stop view" or "View"
+                lblFollow.Text = (current and following == current) and "Stop" or "Follow"
+                lblHl.Text = (current and hls[current]) and "Remove" or "Highlight"
                 local fr = current and library:IsFriend(current)
-                lblFriend.Text = fr and "Amigo: sim" or "Amigo: não"
+                lblFriend.Text = fr and "Friend: yes" or "Friend: no"
                 lblFriend.TextColor3 = fr and library.FriendColor or Color3.fromRGB(190, 190, 190)
             end
 
             local function updateInfo()
-                if not current then info.Text = "selecione um jogador" return end
+                if not current then info.Text = "select a player" return end
                 local h, r, mr = tHum(current), tRoot(current), myRoot()
                 local dist = (r and mr) and (math.floor((r.Position - mr.Position).Magnitude) .. " st") or "?"
                 local hp = h and (math.floor(h.Health) .. "/" .. math.floor(h.MaxHealth)) or "-"
-                local team = current.Team and current.Team.Name or "sem time"
+                local team = current.Team and current.Team.Name or "no team"
                 local tools = {}
                 local bp = current:FindFirstChildOfClass("Backpack")
                 if bp then for _, t in ipairs(bp:GetChildren()) do if t:IsA("Tool") then tools[#tools + 1] = t.Name end end end
                 local c = current.Character
                 if c then for _, t in ipairs(c:GetChildren()) do if t:IsA("Tool") then tools[#tools + 1] = t.Name .. "*" end end end
-                info.Text = current.DisplayName .. " (@" .. current.Name .. ") | id " .. current.UserId ..
-                    "\nvida " .. hp .. " | dist " .. dist .. " | time " .. team ..
-                    "\nferramentas: " .. (#tools > 0 and table.concat(tools, ", ") or "nenhuma")
+                info.Text = current.DisplayName .. " @" .. current.Name .. " | id " .. current.UserId ..
+                    "\nhp " .. hp .. " | dist " .. dist .. " | team " .. team ..
+                    "\ntools: " .. (#tools > 0 and table.concat(tools, ", ") or "none")
             end
 
             local function pick(p)
@@ -2045,24 +2076,24 @@ function library:Init(key)
                 task.delay(1, function() if l.Parent then l.Text = orig end end)
             end
 
-            lblTp = makeAction(1, "Teleportar", function() doTeleport() end)
-            lblView = makeAction(2, "Ver", function()
+            lblTp = makeAction(1, "Teleport", function() doTeleport() end)
+            lblView = makeAction(2, "View", function()
                 if not current then return end
                 if viewing == current then setView(nil) else setView(current) end
             end)
-            lblFollow = makeAction(3, "Seguir", function()
+            lblFollow = makeAction(3, "Follow", function()
                 if not current then return end
                 if following == current then setFollow(nil) else setFollow(current) end
             end)
-            lblHl = makeAction(4, "Destacar", function()
+            lblHl = makeAction(4, "Highlight", function()
                 if current then setHighlight(current, not hls[current]) end
             end)
-            lblFriend = makeAction(5, "Amigo: não", function() setFriend() end)
-            lblName = makeAction(6, "Copiar nome", function()
-                if current then flash(lblName, clip(current.Name) and "Copiado!" or "sem clipboard", "Copiar nome") end
+            lblFriend = makeAction(5, "Friend: no", function() setFriend() end)
+            lblName = makeAction(6, "Copy name", function()
+                if current then flash(lblName, clip(current.Name) and "Copied!" or "no clipboard", "Copy name") end
             end)
-            lblId = makeAction(7, "Copiar ID", function()
-                if current then flash(lblId, clip(tostring(current.UserId)) and "Copiado!" or "sem clipboard", "Copiar ID") end
+            lblId = makeAction(7, "Copy ID", function()
+                if current then flash(lblId, clip(tostring(current.UserId)) and "Copied!" or "no clipboard", "Copy ID") end
             end)
 
             -- lista
@@ -2090,7 +2121,7 @@ function library:Init(key)
                 updateInfo()
                 refreshButtons()
             end
-            lblRefresh = makeAction(8, "Atualizar", rebuild)
+            lblRefresh = makeAction(8, "Refresh", rebuild)
             search:GetPropertyChangedSignal("Text"):Connect(applyFilter)
             for _, p in ipairs(Plrs:GetPlayers()) do addPlayer(p) end
 
@@ -2149,7 +2180,7 @@ function library:Init(key)
         end
 
         function Components:NewPlayerViewer(text, callback, embedded)
-            text = text or "jogador"
+            text = text or "player"
             callback = callback or function() end
             local LISTH = 150
             local SPAN, ZMIN = 60, -45
@@ -2312,7 +2343,7 @@ function library:Init(key)
                 if buttons[p] then return end
                 local b = New("TextButton", {Name = p.Name:lower(), Parent = list, BackgroundTransparency = 1,
                     Size = UDim2.new(1, -8, 0, 20), AutoButtonColor = false, Font = Enum.Font.Code, TextSize = 14,
-                    Text = p.DisplayName .. " (@" .. p.Name .. ")", TextColor3 = Color3.fromRGB(170, 170, 170),
+                    Text = p.DisplayName .. " @" .. p.Name, TextColor3 = Color3.fromRGB(170, 170, 170),
                     TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd})
                 buttons[p] = b
                 b.MouseButton1Click:Connect(function() pick(p) end)
