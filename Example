@@ -1,4 +1,4 @@
--- No Hub | exemplo visual: UI Consistt (cor #c62d2d + logo) + ESP + corpo + Player Viewer 3D
+-- No Hub | exemplo visual: UI Consistt (cor #c62d2d + logo) + ESP + corpo + Player Viewer 3D + Aim Assist
 -- Cole no Executor e rode (Ctrl+Enter). Compatível com Lua 5.1.
 
 local CONFIG = {
@@ -12,8 +12,10 @@ local CONFIG = {
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local CoreGui = game:GetService("CoreGui")
+local UserInputService = game:GetService("UserInputService")
 local lp = Players.LocalPlayer
 local PlayerGui = lp:WaitForChild("PlayerGui")
+local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 
 ----------------------------------------------------------------
 -- 0) Reexecução: apaga tudo da execução anterior
@@ -21,7 +23,6 @@ local PlayerGui = lp:WaitForChild("PlayerGui")
 local ENV = (getgenv and getgenv()) or _G
 if ENV.NoHubUnload then pcall(ENV.NoHubUnload) end
 
--- restos de versões antigas (sem NoHubUnload)
 for _, name in ipairs({"screen", "watermark", "Notifications", "introduction", "playerPanelHighlights"}) do
 	local g = CoreGui:FindFirstChild(name)
 	if g then g:Destroy() end
@@ -31,6 +32,15 @@ if oldEsp then oldEsp:Destroy() end
 for _, p in ipairs(Players:GetPlayers()) do
 	local cham = p.Character and p.Character:FindFirstChild("NoHubCham")
 	if cham then cham:Destroy() end
+end
+
+-- safety: se uma execução anterior morreu com o mouse travado, reseta
+if not isMobile then
+	pcall(function()
+		if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
+			UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+		end
+	end)
 end
 
 local unloaded = false
@@ -59,7 +69,6 @@ local function replace(src, old, new)
 end
 
 local function patchLib(src)
-	-- loading screen: garante sua logo e remove "powered by xsx" / "hash" mesmo se o Library no GitHub ainda for o antigo
 	src = replace(src, 'xsx.Text = "powered by xsx"', 'xsx.Text = ""')
 	src = replace(src, 'text.Text = "hash"', 'text.Text = ""')
 	src = replace(src, 'hashLogo.Image = "http://www.roblox.com/asset/?id=9365069861"', 'hashLogo.Image = ""')
@@ -110,7 +119,6 @@ cleanups[#cleanups + 1] = function()
 	end
 end
 
--- tela de carregamento com a logo do No Hub (sem "powered by")
 if CONFIG.intro then
 	library:Introduction({Logo = CONFIG.logo})
 end
@@ -470,7 +478,124 @@ end
 cleanups[#cleanups + 1] = function() Body:Unload() end
 
 ----------------------------------------------------------------
--- 4) Menu
+-- 4) Aim Assist / Camlock / Cursorlock
+----------------------------------------------------------------
+local Aim = {
+	Enabled = false,
+	Camlock = true,
+	Cursorlock = true,     -- PC only
+	TeamCheck = true,
+	WallCheck = false,
+	FOV = 150,             -- pixels a partir do centro
+	Speed = 0.35,          -- 0.05 (suave) .. 1 (snap)
+	HoldMode = not isMobile, -- PC: segurar botão direito; mobile: sempre ativo
+}
+
+local aiming = false
+local aimInputConns = {}
+
+if not isMobile then
+	aimInputConns[#aimInputConns + 1] = UserInputService.InputBegan:Connect(function(i, gpe)
+		if gpe then return end
+		if i.UserInputType == Enum.UserInputType.MouseButton2 then aiming = true end
+	end)
+	aimInputConns[#aimInputConns + 1] = UserInputService.InputEnded:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton2 then aiming = false end
+	end)
+end
+
+local function aimFindTarget(cam)
+	local vp = cam.ViewportSize
+	local center = Vector2.new(vp.X / 2, vp.Y / 2)
+	local camPos = cam.CFrame.Position
+	local ignore = { cam }
+	if lp.Character then table.insert(ignore, lp.Character) end
+	local best, bestDist = nil, Aim.FOV
+
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= lp then
+			local skip = false
+			if Aim.TeamCheck and plr.Team and lp.Team and plr.Team == lp.Team then
+				skip = true
+			end
+			local char = plr.Character
+			local head = char and char:FindFirstChild("Head")
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			if not skip and head and hum and hum.Health > 0 then
+				local sp, onScreen = cam:WorldToViewportPoint(head.Position)
+				if onScreen then
+					local dist = (Vector2.new(sp.X, sp.Y) - center).Magnitude
+					if dist < bestDist then
+						local blocked = false
+						if Aim.WallCheck then
+							local params = RaycastParams.new()
+							params.FilterType = Enum.RaycastFilterType.Exclude
+							params.FilterDescendantsInstances = ignore
+							local hit = workspace:Raycast(camPos, head.Position - camPos, params)
+							if hit and hit.Instance ~= head and not hit.Instance:IsDescendantOf(char) then
+								blocked = true
+							end
+						end
+						if not blocked then
+							best, bestDist = { player = plr, part = head }, dist
+						end
+					end
+				end
+			end
+		end
+	end
+	return best
+end
+
+local function aimActive()
+	if not Aim.Enabled then return false end
+	if isMobile then return true end
+	if Aim.HoldMode then return aiming end
+	return true
+end
+
+local function aimResetMouse()
+	if not isMobile and UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+	end
+end
+
+RunService:BindToRenderStep("NoHubAim", Enum.RenderPriority.Camera.Value + 1, function(dt)
+	if UserInputService:GetFocusedTextBox() then
+		aimResetMouse()
+		return
+	end
+	if not aimActive() then
+		aimResetMouse()
+		return
+	end
+	local cam = workspace.CurrentCamera
+	if not cam then return end
+	local target = aimFindTarget(cam)
+	if not target then
+		aimResetMouse()
+		return
+	end
+
+	if not isMobile and Aim.Cursorlock and UserInputService.MouseBehavior ~= Enum.MouseBehavior.LockCenter then
+		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+	end
+
+	if Aim.Camlock then
+		local desired = CFrame.lookAt(cam.CFrame.Position, target.part.Position)
+		local alpha = 1 - (1 - Aim.Speed) ^ (dt * 60)
+		cam.CFrame = cam.CFrame:Lerp(desired, alpha)
+	end
+end)
+
+cleanups[#cleanups + 1] = function()
+	pcall(function() RunService:UnbindFromRenderStep("NoHubAim") end)
+	for i = 1, #aimInputConns do pcall(function() aimInputConns[i]:Disconnect() end) end
+	aimResetMouse()
+end
+
+----------------------------------------------------------------
+-- 5) Menu
 ----------------------------------------------------------------
 local PRESETS = {
 	["Vermelho"] = Color3.fromRGB(198, 45, 45),
@@ -486,6 +611,7 @@ local RAINBOW = "Arco-íris"
 local COLOR_LIST = {"Vermelho", "Branco", "Ciano", "Verde", "Roxo", "Laranja", "Rosa", "Preto", RAINBOW}
 local MATERIALS = {"Plastic", "SmoothPlastic", "Neon", "ForceField", "Glass", "Metal", "Ice"}
 local BOX_STYLES = {"Completa", "Cantos"}
+local AIM_MODES = {"Segurar botão direito", "Sempre ativo"}
 
 library.rank = "developer"
 library.title = CONFIG.title
@@ -499,7 +625,7 @@ Notif:Notify("Carregando No Hub...", 3, "information")
 
 local Init = library:Init()
 
-local ready = false -- silencia os valores padrão
+local ready = false
 local function note(msg, kind)
 	if ready and not unloaded then Notif:Notify(msg, 3, kind or "information") end
 end
@@ -510,7 +636,7 @@ local function toggle(tab, name, default, callback)
 	end)
 end
 
--- logo no cabeçalho (CoreGui!)
+-- logo no cabeçalho
 do
 	local gui = CoreGui:FindFirstChild("screen")
 	local edge = gui and gui:FindFirstChild("edge")
@@ -533,7 +659,8 @@ TabEsp:NewSection("Geral")
 toggle(TabEsp, "ESP ligado", false, function(v)
 	ESP.Settings.Enabled = v
 	ESP:Refresh()
-end):AddKeybind(Enum.KeyCode.F4)
+end):AddKeybind()
+
 toggle(TabEsp, "Ignorar aliados", true, function(v)
 	ESP.Settings.TeamCheck = v
 	ESP:Refresh()
@@ -608,7 +735,6 @@ TabEsp:NewColorPicker("Cor do ESP (custom)", CONFIG.accent, function(c)
 	ESP.Settings.Color = c
 	ESP:Refresh()
 end)
-
 TabEsp:NewColorPicker("Cor dos amigos", ESP.Settings.FriendColor, function(c)
 	ESP.Settings.FriendColor = c
 	if library.SetFriendColor then library:SetFriendColor(c) end
@@ -650,12 +776,45 @@ toggle(TabBody, "Esconder acessórios", false, function(v)
 	Body:Apply()
 end)
 
+-- Aba: Aim
+local TabAim = Init:NewTab("Aim")
+
+TabAim:NewSection("Geral")
+toggle(TabAim, "Aim Assist", false, function(v)
+	Aim.Enabled = v
+end):AddKeybind()
+
+toggle(TabAim, "Camlock", true, function(v)
+	Aim.Camlock = v
+end)
+if not isMobile then
+	toggle(TabAim, "Cursorlock (PC)", true, function(v)
+		Aim.Cursorlock = v
+	end)
+	TabAim:NewDropdown("Ativação (PC)", "Segurar botão direito", AIM_MODES, function(v)
+		Aim.HoldMode = (v == "Segurar botão direito")
+	end)
+end
+toggle(TabAim, "Ignorar aliados", true, function(v)
+	Aim.TeamCheck = v
+end)
+toggle(TabAim, "Wall check (raycast)", false, function(v)
+	Aim.WallCheck = v
+end)
+
+TabAim:NewSection("Ajustes")
+TabAim:NewSlider("FOV", 150, 20, 400, function(v)
+	Aim.FOV = v
+end, " px", true, " / ")
+TabAim:NewSlider("Velocidade", 35, 5, 100, function(v)
+	Aim.Speed = v / 100
+end, "%", true, " / ")
+
 -- Aba: Jogadores
 local TabPlr = Init:NewTab("Jogadores")
 
 TabPlr:NewSection("Ações")
 if TabPlr.NewPlayerPanel then
-	-- amigos marcados aqui ficam verdes no ESP (ou escondidos com "Esconder amigos")
 	if library.OnFriendChanged then
 		library:OnFriendChanged(function() ESP:Refresh() end)
 	end
@@ -687,7 +846,7 @@ toggle(TabCfg, "Marca d'água", true, function(v)
 	end
 end)
 
-if TabCfg.NewSeperator then TabCfg:NewSeperator() end -- divisão simples (linha). Também aceita texto: NewSeperator("Sistema")
+if TabCfg.NewSeperator then TabCfg:NewSeperator() end
 TabCfg:NewSection("Sistema")
 TabCfg:NewButton("Descarregar tudo", unload)
 
