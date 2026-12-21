@@ -6,6 +6,7 @@ local CONFIG = {
 	logo = "rbxassetid://75678697405213",
 	title = 'No Hub <font color="#c62d2d">visuals</font>',
 	accent = Color3.fromRGB(198, 45, 45), -- #c62d2d
+	intro = true, -- tela de carregamento (false = pula)
 }
 
 local Players = game:GetService("Players")
@@ -13,6 +14,33 @@ local RunService = game:GetService("RunService")
 local CoreGui = game:GetService("CoreGui")
 local lp = Players.LocalPlayer
 local PlayerGui = lp:WaitForChild("PlayerGui")
+
+----------------------------------------------------------------
+-- 0) Reexecução: apaga tudo da execução anterior
+----------------------------------------------------------------
+local ENV = (getgenv and getgenv()) or _G
+if ENV.NoHubUnload then pcall(ENV.NoHubUnload) end
+
+-- restos de versões antigas (sem NoHubUnload)
+for _, name in ipairs({"screen", "watermark", "Notifications", "introduction", "playerPanelHighlights"}) do
+	local g = CoreGui:FindFirstChild(name)
+	if g then g:Destroy() end
+end
+local oldEsp = PlayerGui:FindFirstChild("NoHubESP")
+if oldEsp then oldEsp:Destroy() end
+for _, p in ipairs(Players:GetPlayers()) do
+	local cham = p.Character and p.Character:FindFirstChild("NoHubCham")
+	if cham then cham:Destroy() end
+end
+
+local unloaded = false
+local cleanups = {}
+local function unload()
+	if unloaded then return end
+	unloaded = true
+	for i = #cleanups, 1, -1 do pcall(cleanups[i]) end
+end
+ENV.NoHubUnload = unload
 
 ----------------------------------------------------------------
 -- 1) Loader + patches
@@ -31,6 +59,15 @@ local function replace(src, old, new)
 end
 
 local function patchLib(src)
+	-- loading screen: garante sua logo e remove "powered by xsx" / "hash" mesmo se o Library no GitHub ainda for o antigo
+	src = replace(src, 'xsx.Text = "powered by xsx"', 'xsx.Text = ""')
+	src = replace(src, 'text.Text = "hash"', 'text.Text = ""')
+	src = replace(src, 'hashLogo.Image = "http://www.roblox.com/asset/?id=9365069861"', 'hashLogo.Image = ""')
+	src = replace(src, 'hashLogo.ImageColor3 = Color3.fromRGB(159, 115, 255)', 'hashLogo.ImageColor3 = Color3.new(1, 1, 1)')
+	src = replace(src, 'xsxLogo.Image = "http://www.roblox.com/asset/?id=9365068051"', 'xsxLogo.Image = "' .. CONFIG.logo .. '"')
+	src = replace(src, 'xsxLogo.ImageColor3 = Color3.fromRGB(159, 115, 255)', 'xsxLogo.ImageColor3 = Color3.new(1, 1, 1)')
+	src = replace(src, 'xsxLogo.Size = UDim2.new(0, 448, 0, 150)', 'xsxLogo.Size = UDim2.new(0, 150, 0, 150)')
+
 	src = replace(src, "159, 115, 255", "198, 45, 45")
 	src = replace(src, "157, 115, 255", "198, 45, 45")
 	src = replace(src, "106, 69, 181", "138, 30, 30")
@@ -44,35 +81,7 @@ local function patchLib(src)
 		'TweenService:Create(waterText, TweenTable["wm_2"], {Size = UDim2.new(0, NewSize.x + 8, 0, 1)}):Play()',
 		'TweenService:Create(waterText, TweenTable["wm_2"], {Size = UDim2.new(0, NewSize.x + 8, 0, 24)}):Play()')
 
-	src = replace(src, 'title = title or "xsx " .. tostring(math.random(1,366)),', 'title = "No Hub",')
-
-	-- compatibilidade do NewSlider (aceita os dois formatos)
-	local oldSig = 'function Components:NewSlider(text, default, min, max, callback, suffix, compare, compareSign)'
-	local newSig = [[function Components:NewSlider(text, a2, a3, a4, a5, a6, a7, a8)
-    local suffix, compare, compareSign, values, callback
-    if type(a2) == "number" then
-        values = {default = a2, min = a3, max = a4}
-        callback, suffix, compare, compareSign = a5, a6, a7, a8
-    else
-        suffix, compare, compareSign, values, callback = a2, a3, a4, a5, a6
-    end
-    text = text or "slider"
-    suffix = suffix or ""
-    compare = compare or false
-    compareSign = compareSign or "/"
-    values = values or {min = 0, max = 100, default = 0}
-    values.min = values.min or 0
-    values.max = values.max or 100
-    values.default = values.default or values.min
-    callback = callback or function() end]]
-	if string.find(src, oldSig, 1, true) then
-		src = replace(src, oldSig, newSig)
-	else
-		local oldSig2 = 'function Components:NewSlider(text, suffix, compare, compareSign, values, callback)'
-		if string.find(src, oldSig2, 1, true) then
-			src = replace(src, oldSig2, newSig)
-		end
-	end
+	src = replace(src, 'title = title or "No Hub",', 'title = "No Hub",')
 
 	if not string.find(src, "return library%s*$") then
 		src = src .. "\n\nreturn library\n"
@@ -81,211 +90,31 @@ local function patchLib(src)
 end
 
 local rawLib = game:HttpGet(CONFIG.libUrl)
-local libFn, libErr = loadstring(patchLib(rawLib))
+if unloaded then return end
+local rawLibFinal = patchLib(rawLib)
+local libFn, libErr = loadstring(rawLibFinal)
 if not libFn then error("lib: " .. tostring(libErr)) end
 local library = libFn()
 if type(library) ~= "table" then
 	error("lib não retornou tabela: falta 'return library' no fim do Library")
 end
 
--- injeta o PlayerViewer no escopo da lib usando o hook do Init
-local PLAYER_VIEWER_SRC = [=[
-function Components:NewPlayerViewer(text, callback)
-    text = text or "jogador"
-    callback = callback or function() end
-    local H = 180
-    local SPAN, ZMIN = 60, -10
-
-    local frame = New("Frame", {Name = "viewerFrame", Parent = page, BackgroundTransparency = 1,
-        ClipsDescendants = true, Size = UDim2.new(0, 396, 0, H + 24)})
-    local label = New("TextLabel", {Parent = frame, BackgroundTransparency = 1, Size = UDim2.new(0, 396, 0, 24),
-        Font = Enum.Font.Code, Text = text, TextColor3 = Color3.fromRGB(190, 190, 190), TextSize = 14,
-        TextXAlignment = Enum.TextXAlignment.Left, RichText = true})
-    New("UIPadding", {Parent = label, PaddingLeft = UDim.new(0, 2), PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6)})
-
-    local list = New("ScrollingFrame", {Parent = frame, Position = UDim2.new(0, 0, 0, 24), Size = UDim2.new(0, 140, 0, H),
-        BackgroundColor3 = Color3.fromRGB(30, 30, 30), BorderSizePixel = 0, ScrollBarThickness = 1,
-        ScrollBarImageColor3 = PURPLE, CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y,
-        Active = true, BottomImage = "http://www.roblox.com/asset/?id=3062506202",
-        MidImage = "http://www.roblox.com/asset/?id=3062506202", TopImage = "http://www.roblox.com/asset/?id=3062506202"})
-    Round(list)
-    New("UIListLayout", {Parent = list, SortOrder = Enum.SortOrder.Name})
-
-    local BG = Color3.fromRGB(14, 12, 20)
-    local box = New("Frame", {Parent = frame, Position = UDim2.new(0, 146, 0, 24), Size = UDim2.new(0, 250, 0, H),
-        BackgroundColor3 = BG, BorderSizePixel = 0, ClipsDescendants = true})
-    Round(box)
-    New("UIStroke", {Parent = box, Color = Color3.fromRGB(60, 60, 60)})
-
-    local vp = New("ViewportFrame", {Parent = box, Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = BG,
-        Ambient = Color3.fromRGB(190, 190, 190), LightColor = Color3.new(1, 1, 1),
-        LightDirection = Vector3.new(-1, -1, 1)})
-    local cam = Instance.new("Camera")
-    cam.FieldOfView = 55
-    cam.CFrame = CFrame.lookAt(Vector3.new(-3.4, 4.2, -8.5), Vector3.new(0, 3.2, 0))
-    cam.Parent = vp
-    vp.CurrentCamera = cam
-    local world = Instance.new("Folder"); world.Parent = vp
-
-    local zl, xl = {}, {}
-    local function line(size)
-        return New("Part", {Parent = world, Anchored = true, CanCollide = false, CastShadow = false,
-            Material = Enum.Material.Neon, Color = PURPLE, Size = size})
-    end
-    for i = 0, 14 do
-        zl[i + 1] = line(Vector3.new(56, 0.06, 0.06))
-        local x = line(Vector3.new(0.06, 0.06, SPAN))
-        x.Position = Vector3.new(-28 + i * 4, 0, ZMIN + SPAN / 2)
-        x.Transparency = math.clamp(math.abs(-28 + i * 4) / 30, 0, 1) ^ 2
-        xl[i + 1] = x
-    end
-
-    local top = New("Frame", {Parent = box, Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = BG, BorderSizePixel = 0, ZIndex = 2})
-    New("UIGradient", {Parent = top, Rotation = 90, Transparency = NumberSequence.new{
-        NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.45, 1), NumberSequenceKeypoint.new(1, 1)}})
-    local side = New("Frame", {Parent = box, Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = BG, BorderSizePixel = 0, ZIndex = 2})
-    New("UIGradient", {Parent = side, Transparency = NumberSequence.new{
-        NumberSequenceKeypoint.new(0, 0.4), NumberSequenceKeypoint.new(0.2, 1),
-        NumberSequenceKeypoint.new(0.8, 1), NumberSequenceKeypoint.new(1, 0.4)}})
-
-    local info = New("TextLabel", {Parent = box, BackgroundTransparency = 1, Position = UDim2.new(0, 6, 0, 4),
-        Size = UDim2.new(1, -12, 0, 28), Font = Enum.Font.Code, TextSize = 12, TextColor3 = Color3.fromRGB(210, 210, 210),
-        TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, Text = "", ZIndex = 4})
-
-    local current, rig, rootO, hum, offset
-    local pairsList, conns, dirty = {}, {}, true
-    local scroll = 0
-
-    local function clear()
-        if rig then rig:Destroy() rig = nil end
-        pairsList = {}
-    end
-
-    local function build()
-        dirty = false
-        clear()
-        local char = current and current.Character
-        if not char then return end
-        rootO = char:FindFirstChild("HumanoidRootPart")
-        hum = char:FindFirstChildOfClass("Humanoid")
-        if not rootO or not hum then return end
-        local was = char.Archivable
-        char.Archivable = true
-        local c = char:Clone()
-        char.Archivable = was
-        if not c then return end
-        local od, cd = char:GetDescendants(), c:GetDescendants()
-        for i = 1, #od do
-            local o, k = od[i], cd[i]
-            if k and o.Name == k.Name and o:IsA("BasePart") and k:IsA("BasePart") then
-                k.Anchored = true
-                k.CanCollide = false
-                k.CastShadow = false
-                pairsList[#pairsList + 1] = {o, k}
-            end
-        end
-        for _, d in ipairs(cd) do
-            if d:IsA("LuaSourceContainer") or d:IsA("Humanoid") or d:IsA("Highlight") then d:Destroy() end
-        end
-        offset = hum.RigType == Enum.HumanoidRigType.R6 and 3 or (hum.HipHeight + rootO.Size.Y / 2)
-        c.Parent = world
-        rig = c
-    end
-
-    local function hook(char)
-        if not char then return end
-        table.insert(conns, char.ChildAdded:Connect(function() dirty = true end))
-        table.insert(conns, char.ChildRemoved:Connect(function() dirty = true end))
-    end
-
-    local buttons = {}
-    local function select(plr)
-        for _, c in ipairs(conns) do c:Disconnect() end
-        conns = {}
-        current = plr
-        if plr then
-            hook(plr.Character)
-            table.insert(conns, plr.CharacterAdded:Connect(function(ch) hook(ch) dirty = true end))
-        end
-        dirty = true
-        for p, b in pairs(buttons) do
-            b.TextColor3 = (p == plr) and PURPLE or Color3.fromRGB(160, 160, 160)
-        end
-        if plr then pcall(callback, plr) end
-    end
-
-    local function addPlayer(p)
-        if buttons[p] then return end
-        local b = New("TextButton", {Name = p.Name:lower(), Parent = list, BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, 20), AutoButtonColor = false, Font = Enum.Font.Code, TextSize = 13,
-            Text = p.DisplayName, TextColor3 = Color3.fromRGB(160, 160, 160), TextTruncate = Enum.TextTruncate.AtEnd})
-        buttons[p] = b
-        b.MouseButton1Click:Connect(function() select(p) end)
-    end
-    for _, p in ipairs(Players:GetPlayers()) do addPlayer(p) end
-    local c1 = Players.PlayerAdded:Connect(addPlayer)
-    local c2 = Players.PlayerRemoving:Connect(function(p)
-        if buttons[p] then buttons[p]:Destroy() buttons[p] = nil end
-        if current == p then clear() current = nil info.Text = "" end
-    end)
-
-    local rs = RunService.RenderStepped:Connect(function(dt)
-        if not (page.Visible and edge.Visible) then return end
-        if dirty then build() end
-        local speed = 0
-        if rig and rootO and rootO.Parent then
-            speed = rootO.AssemblyLinearVelocity:Dot(rootO.CFrame.LookVector)
-            local base = CFrame.new(0, offset, 0)
-            local inv = rootO.CFrame:Inverse()
-            for i = 1, #pairsList do
-                local pr = pairsList[i]
-                if pr[1].Parent and pr[2].Parent then
-                    pr[2].CFrame = base * (inv * pr[1].CFrame)
-                end
-            end
-            info.Text = current.DisplayName .. "\nvel: " .. math.floor(math.abs(speed) + 0.5) .. " st/s"
-        end
-        scroll = scroll + speed * dt
-        for i = 1, #zl do
-            local z = ZMIN + ((i - 1) * 4 + scroll) % SPAN
-            zl[i].Position = Vector3.new(0, 0, z)
-            zl[i].Transparency = math.clamp((z - ZMIN) / SPAN, 0, 1) ^ 1.4
-        end
-    end)
-    frame.Destroying:Connect(function() rs:Disconnect() c1:Disconnect() c2:Disconnect() for _, c in ipairs(conns) do c:Disconnect() end end)
-
-    select(Player)
-    UpdatePageSize()
-
-    local F = {}
-    function F:Set(p) select(p) return F end
-    function F:Get() return current end
-    function F:SetFunction(new) callback = new or callback return F end
-    function F:Text(new) label.Text = new or text return F end
-    function F:Hide() frame.Visible = false return F end
-    function F:Show() frame.Visible = true return F end
-    function F:Remove() frame:Destroy() return F end
-    return F
-end
-]=]
-
--- wrapper: injeta PlayerViewer no Components via hook no retorno de Components
-local function injectPlayerViewer(src)
-	-- encontra `return Components` dentro do NewTab e injeta antes
-	local marker = "        return Components"
-	local inject = PLAYER_VIEWER_SRC .. "\n" .. marker
-	local found = string.find(src, marker, 1, true)
-	if found then
-		src = replace(src, marker, inject)
+cleanups[#cleanups + 1] = function()
+	if library.Unload then
+		library:Unload()
+	else
+		for _, name in ipairs({"watermark", "Notifications", "screen", "introduction"}) do
+			local g = CoreGui:FindFirstChild(name)
+			if g then g:Destroy() end
+		end
 	end
-	return src
 end
 
--- recarrega a lib com o PlayerViewer injetado
-local rawLibFinal = injectPlayerViewer(patchLib(rawLib))
-local libFn2, libErr2 = loadstring(rawLibFinal)
-if not libFn2 then error("lib2: " .. tostring(libErr2)) end
-library = libFn2()
+-- tela de carregamento com a logo do No Hub (sem "powered by")
+if CONFIG.intro then
+	library:Introduction({Logo = CONFIG.logo})
+end
+if unloaded then return end
 
 ----------------------------------------------------------------
 -- 2) ESP
@@ -298,6 +127,7 @@ local ESP = {
 		Chams = false, ChamsOpacity = 40,
 		Color = CONFIG.accent, Rainbow = false,
 		AllyColor = Color3.fromRGB(70, 220, 120),
+		HideFriends = false, FriendColor = Color3.fromRGB(70, 220, 120),
 	},
 	Objects = {},
 	Connections = {},
@@ -328,15 +158,21 @@ local function textStroke(parent)
 	return mk("UIStroke", {Color = BLACK, Thickness = 1, Transparency = 0.15}, parent)
 end
 
+local function isFriend(plr)
+	return library.IsFriend ~= nil and library:IsFriend(plr)
+end
+
 function ESP:Allowed(o)
 	local s = self.Settings
 	if not s.Enabled or o.dead then return false end
+	if s.HideFriends and isFriend(o.player) then return false end
 	if s.TeamCheck and o.player.Team ~= nil and o.player.Team == lp.Team then return false end
 	return true
 end
 
 function ESP:ColorFor(o)
 	local s = self.Settings
+	if isFriend(o.player) then return s.FriendColor end
 	if s.Rainbow then return Color3.fromHSV((os.clock() * 0.25) % 1, 0.75, 1) end
 	if o.player.Team ~= nil and o.player.Team == lp.Team then return s.AllyColor end
 	return s.Color
@@ -397,7 +233,7 @@ end
 local function buildObject(plr, char)
 	local root = char:WaitForChild("HumanoidRootPart", 10)
 	local hum = char:WaitForChild("Humanoid", 10)
-	if not root or not hum or not char.Parent then return end
+	if unloaded or not root or not hum or not char.Parent then return end
 	if ESP.Objects[plr] then ESP:Remove(plr) end
 
 	local o = {player = plr, char = char, root = root, hum = hum, conns = {}, dead = false}
@@ -564,6 +400,8 @@ function ESP:Unload()
 	holder:Destroy()
 end
 
+cleanups[#cleanups + 1] = function() ESP:Unload() end
+
 ----------------------------------------------------------------
 -- 3) Corpo
 ----------------------------------------------------------------
@@ -629,6 +467,8 @@ function Body:Unload()
 	self:Restore()
 end
 
+cleanups[#cleanups + 1] = function() Body:Unload() end
+
 ----------------------------------------------------------------
 -- 4) Menu
 ----------------------------------------------------------------
@@ -658,6 +498,17 @@ Notif:Notify("Carregando No Hub...", 3, "information")
 
 local Init = library:Init()
 
+local ready = false -- silencia os valores padrão
+local function note(msg, kind)
+	if ready and not unloaded then Notif:Notify(msg, 3, kind or "information") end
+end
+local function toggle(tab, name, default, callback)
+	return tab:NewToggle(name, default, function(v)
+		callback(v)
+		note(name .. (v and ": ligado" or ": desligado"), v and "success" or "information")
+	end)
+end
+
 -- logo no cabeçalho (CoreGui!)
 do
 	local gui = CoreGui:FindFirstChild("screen")
@@ -678,12 +529,16 @@ end
 local TabEsp = Init:NewTab("Inimigos")
 
 TabEsp:NewSection("Geral")
-TabEsp:NewToggle("ESP ligado", false, function(v)
+toggle(TabEsp, "ESP ligado", false, function(v)
 	ESP.Settings.Enabled = v
 	ESP:Refresh()
 end):AddKeybind(Enum.KeyCode.F4)
-TabEsp:NewToggle("Ignorar aliados", true, function(v)
+toggle(TabEsp, "Ignorar aliados", true, function(v)
 	ESP.Settings.TeamCheck = v
+	ESP:Refresh()
+end)
+toggle(TabEsp, "Esconder amigos", false, function(v)
+	ESP.Settings.HideFriends = v
 	ESP:Refresh()
 end)
 TabEsp:NewSlider("Distância máxima", 1500, 100, 3000, function(v)
@@ -692,7 +547,7 @@ TabEsp:NewSlider("Distância máxima", 1500, 100, 3000, function(v)
 end, " st", true, " / ")
 
 TabEsp:NewSection("Caixa")
-TabEsp:NewToggle("Caixa", true, function(v)
+toggle(TabEsp, "Caixa", true, function(v)
 	ESP.Settings.Box = v
 	ESP:Refresh()
 end)
@@ -700,7 +555,7 @@ TabEsp:NewDropdown("Estilo da caixa", "Cantos", BOX_STYLES, function(v)
 	ESP.Settings.BoxStyle = v
 	ESP:Refresh()
 end)
-TabEsp:NewToggle("Preenchimento", true, function(v)
+toggle(TabEsp, "Preenchimento", true, function(v)
 	ESP.Settings.Fill = v
 	ESP:Refresh()
 end)
@@ -710,25 +565,25 @@ TabEsp:NewSlider("Opacidade do preenchimento", 15, 0, 100, function(v)
 end, "%", true, " / ")
 
 TabEsp:NewSection("Informações")
-TabEsp:NewToggle("Nome", true, function(v)
+toggle(TabEsp, "Nome", true, function(v)
 	ESP.Settings.Name = v
 	ESP:Refresh()
 end)
-TabEsp:NewToggle("Barra de vida", true, function(v)
+toggle(TabEsp, "Barra de vida", true, function(v)
 	ESP.Settings.Health = v
 	ESP:Refresh()
 end)
-TabEsp:NewToggle("Distância", true, function(v)
+toggle(TabEsp, "Distância", true, function(v)
 	ESP.Settings.Distance = v
 	ESP:Refresh()
 end)
-TabEsp:NewToggle("Arma na mão", true, function(v)
+toggle(TabEsp, "Arma na mão", true, function(v)
 	ESP.Settings.Tool = v
 	ESP:Refresh()
 end)
 
 TabEsp:NewSection("Chams")
-TabEsp:NewToggle("Chams (contorno brilhante)", false, function(v)
+toggle(TabEsp, "Chams (contorno brilhante)", false, function(v)
 	ESP.Settings.Chams = v
 	ESP:Refresh()
 end)
@@ -753,11 +608,17 @@ TabEsp:NewColorPicker("Cor do ESP (custom)", CONFIG.accent, function(c)
 	ESP:Refresh()
 end)
 
+TabEsp:NewColorPicker("Cor dos amigos", ESP.Settings.FriendColor, function(c)
+	ESP.Settings.FriendColor = c
+	if library.SetFriendColor then library:SetFriendColor(c) end
+	ESP:Refresh()
+end)
+
 -- Aba: Corpo
 local TabBody = Init:NewTab("Corpo")
 
 TabBody:NewSection("Seu personagem (só você vê)")
-TabBody:NewToggle("Alterar corpo", false, function(v)
+toggle(TabBody, "Alterar corpo", false, function(v)
 	Body.Enabled = v
 	if v then Body:Apply() else Body:Restore() end
 end)
@@ -783,24 +644,39 @@ TabBody:NewSlider("Transparência", 0, 0, 95, function(v)
 	Body.Transparency = v
 	Body:Apply()
 end, "%", true, " / ")
-TabBody:NewToggle("Esconder acessórios", false, function(v)
+toggle(TabBody, "Esconder acessórios", false, function(v)
 	Body.HideAccessories = v
 	Body:Apply()
 end)
 
--- Aba: Jogadores (NOVO!)
+-- Aba: Jogadores
 local TabPlr = Init:NewTab("Jogadores")
-TabPlr:NewSection("Visualizador 3D")
-TabPlr:NewPlayerViewer("Selecione o jogador", function(plr)
-	-- callback opcional: exibe notificação ao trocar de jogador
-	print("[No Hub] visualizando: " .. plr.DisplayName)
-end)
+
+TabPlr:NewSection("Ações")
+if TabPlr.NewPlayerPanel then
+	-- amigos marcados aqui ficam verdes no ESP (ou escondidos com "Esconder amigos")
+	if library.OnFriendChanged then
+		library:OnFriendChanged(function() ESP:Refresh() end)
+	end
+	TabPlr:NewPlayerPanel("Jogador (teleportar, ver, seguir, amigo...)", {
+		OnTeleport = function(p) note("Teleportado até " .. p.DisplayName, "success") end,
+		OnView = function(p) note(p and ("Vendo " .. p.DisplayName) or "Câmera restaurada") end,
+		OnFollow = function(p) note(p and ("Seguindo " .. p.DisplayName) or "Parou de seguir") end,
+		OnHighlight = function(p, on) note(p.DisplayName .. (on and " destacado" or " sem destaque")) end,
+		OnFriend = function(p, on) note(p.DisplayName .. (on and " agora é amigo" or " removido dos amigos"), "success") end,
+	})
+else
+	warn("[No Hub] Library antigo no GitHub: suba o Library.lua novo para usar o painel de ações")
+end
+
+ESP.Connections[#ESP.Connections + 1] = Players.PlayerAdded:Connect(function(p) note(p.DisplayName .. " entrou") end)
+ESP.Connections[#ESP.Connections + 1] = Players.PlayerRemoving:Connect(function(p) note(p.DisplayName .. " saiu") end)
 
 -- Aba: Config
 local TabCfg = Init:NewTab("Config")
 
 TabCfg:NewSection("Menu")
-TabCfg:NewToggle("Marca d'água", true, function(v)
+toggle(TabCfg, "Marca d'água", true, function(v)
 	if v then
 		Wm:Show()
 		FpsWm:Show()
@@ -810,19 +686,9 @@ TabCfg:NewToggle("Marca d'água", true, function(v)
 	end
 end)
 
-local unloaded = false
+if TabCfg.NewSeperator then TabCfg:NewSeperator() end -- divisão simples (linha). Também aceita texto: NewSeperator("Sistema")
 TabCfg:NewSection("Sistema")
-TabCfg:NewButton("Descarregar tudo", function()
-	if unloaded then return end
-	unloaded = true
-	ESP:Unload()
-	Body:Unload()
-	pcall(function() Init:Remove() end)
-	for _, n in ipairs({"watermark", "Notifications", "screen"}) do
-		local g = CoreGui:FindFirstChild(n)
-		if g then g:Destroy() end
-	end
-end)
+TabCfg:NewButton("Descarregar tudo", unload)
 
 task.spawn(function()
 	while not unloaded do
@@ -831,5 +697,6 @@ task.spawn(function()
 	end
 end)
 
+ready = true
 Notif:Notify("No Hub carregado", 4, "success")
 print("[No Hub] carregado")
