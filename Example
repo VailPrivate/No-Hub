@@ -1,0 +1,599 @@
+-- No Hub | exemplo visual: UI Consistt (cor #c62d2d + logo) + ESP próprio + opções de corpo
+-- Cole no Executor e rode (Ctrl+Enter). Compatível com Lua 5.1 (loadstring do Anti Hub).
+
+local CONFIG = {
+	libUrl = "https://raw.githubusercontent.com/VailPrivate/No-Hub/refs/heads/main/Library",
+	logo = "rbxassetid://75678697405213",
+	title = 'No Hub <font color="#c62d2d">visuals</font>',
+	accent = Color3.fromRGB(198, 45, 45), -- #c62d2d
+}
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local lp = Players.LocalPlayer
+local PlayerGui = lp:WaitForChild("PlayerGui")
+
+----------------------------------------------------------------
+-- 1) Carrega a lib e troca cor / corrige o que quebra
+----------------------------------------------------------------
+local function replace(src, old, new)
+	local out, pos = {}, 1
+	while true do
+		local s, e = string.find(src, old, pos, true)
+		if not s then break end
+		out[#out + 1] = string.sub(src, pos, s - 1)
+		out[#out + 1] = new
+		pos = e + 1
+	end
+	out[#out + 1] = string.sub(src, pos)
+	return table.concat(out)
+end
+
+local function patchLib(src)
+	-- cor principal roxa -> #c62d2d (e tons escuros dos gradientes)
+	src = replace(src, "159, 115, 255", "198, 45, 45")
+	src = replace(src, "157, 115, 255", "198, 45, 45")
+	src = replace(src, "106, 69, 181", "138, 30, 30")
+	src = replace(src, "128, 94, 208", "150, 34, 34")
+	-- o chat antigo (PlayerGui.Chat) não existe mais: troca por checagem de TextBox focado
+	src = replace(src,
+		"Player.PlayerGui.Chat.Frame.ChatBarParentFrame.Frame.BoxFrame.Frame.ChatBar",
+		"{IsFocused = function() return UserInputService:GetFocusedTextBox() ~= nil end}")
+	-- bug: o texto da watermark ficava com altura 1 ao atualizar (sumia)
+	src = replace(src,
+		'TweenService:Create(waterText, TweenTable["wm_2"], {Size = UDim2.new(0, NewSize.x + 8, 0, 1)}):Play()',
+		'TweenService:Create(waterText, TweenTable["wm_2"], {Size = UDim2.new(0, NewSize.x + 8, 0, 24)}):Play()')
+	src = replace(src, 'title = title or "xsx " .. tostring(math.random(1,366)),', 'title = "No Hub",')
+	return src
+end
+
+local rawLib = game:HttpGet(CONFIG.libUrl)
+local libFn, libErr = loadstring(patchLib(rawLib))
+if not libFn then error("lib: " .. tostring(libErr)) end
+local library = libFn()
+
+----------------------------------------------------------------
+-- 2) ESP (BillboardGui + Highlight: não usa Drawing e quase não gasta por frame)
+----------------------------------------------------------------
+local ESP = {
+	Settings = {
+		Enabled = false, TeamCheck = true, MaxDistance = 1500,
+		Box = true, BoxStyle = "Cantos", Fill = true, FillOpacity = 15,
+		Name = true, Health = true, Distance = true, Tool = true,
+		Chams = false, ChamsOpacity = 40,
+		Color = CONFIG.accent, Rainbow = false,
+		AllyColor = Color3.fromRGB(70, 220, 120),
+	},
+	Objects = {},
+	Connections = {},
+}
+
+local holder = Instance.new("Folder")
+holder.Name = "NoHubESP"
+holder.Parent = PlayerGui
+
+local function mk(class, props, parent)
+	local i = Instance.new(class)
+	for k, v in pairs(props) do i[k] = v end
+	i.Parent = parent
+	return i
+end
+
+local BLACK = Color3.new(0, 0, 0)
+local WHITE = Color3.new(1, 1, 1)
+
+local function frameStroke(parent, color, thickness, transparency)
+	return mk("UIStroke", {
+		Color = color, Thickness = thickness, Transparency = transparency or 0,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	}, parent)
+end
+
+local function textStroke(parent)
+	return mk("UIStroke", {Color = BLACK, Thickness = 1, Transparency = 0.15}, parent)
+end
+
+function ESP:Allowed(o)
+	local s = self.Settings
+	if not s.Enabled or o.dead then return false end
+	if s.TeamCheck and o.player.Team ~= nil and o.player.Team == lp.Team then return false end
+	return true
+end
+
+function ESP:ColorFor(o)
+	local s = self.Settings
+	if s.Rainbow then return Color3.fromHSV((os.clock() * 0.25) % 1, 0.75, 1) end
+	if o.player.Team ~= nil and o.player.Team == lp.Team then return s.AllyColor end
+	return s.Color
+end
+
+function ESP:Paint(o)
+	local col = self:ColorFor(o)
+	local dark = col:Lerp(BLACK, 0.55)
+	o.fillGrad.Color = ColorSequence.new(col, dark)
+	o.boxStroke.Color = col
+	for i = 1, #o.corners do o.corners[i].BackgroundColor3 = col end
+	o.cham.FillColor = col
+	o.cham.OutlineColor = col:Lerp(WHITE, 0.45)
+end
+
+function ESP:Apply(o)
+	local s = self.Settings
+	local show = self:Allowed(o)
+	local full = (s.Box and s.BoxStyle == "Completa")
+	local corner = (s.Box and s.BoxStyle == "Cantos")
+
+	o.boxGui.Enabled = show and (s.Box or s.Fill or s.Health)
+	o.fill.BackgroundTransparency = s.Fill and (1 - s.FillOpacity / 100) or 1
+	o.boxStroke.Enabled = full
+	o.shadowStroke.Enabled = full
+	for i = 1, #o.corners do o.corners[i].Visible = corner end
+	o.hpBg.Visible = s.Health
+
+	o.topGui.Enabled = show and s.Name
+	o.botGui.Enabled = show and (s.Tool or s.Distance)
+	o.toolLbl.Visible = (s.Tool and o.toolLbl.Text ~= "")
+	o.distLbl.Visible = s.Distance
+
+	o.cham.Enabled = show and s.Chams
+	o.cham.FillTransparency = 1 - s.ChamsOpacity / 100
+
+	o.boxGui.MaxDistance = s.MaxDistance
+	o.topGui.MaxDistance = s.MaxDistance
+	o.botGui.MaxDistance = s.MaxDistance
+	self:Paint(o)
+end
+
+function ESP:Refresh()
+	for _, o in pairs(self.Objects) do self:Apply(o) end
+end
+
+function ESP:Remove(plr)
+	local o = self.Objects[plr]
+	if not o then return end
+	self.Objects[plr] = nil
+	for i = 1, #o.conns do o.conns[i]:Disconnect() end
+	o.boxGui:Destroy()
+	o.topGui:Destroy()
+	o.botGui:Destroy()
+	o.cham:Destroy()
+end
+
+local function buildObject(plr, char)
+	local root = char:WaitForChild("HumanoidRootPart", 10)
+	local hum = char:WaitForChild("Humanoid", 10)
+	if not root or not hum or not char.Parent then return end
+	if ESP.Objects[plr] then ESP:Remove(plr) end
+
+	local o = {player = plr, char = char, root = root, hum = hum, conns = {}, dead = false}
+
+	local boxGui = mk("BillboardGui", {
+		Name = "box", Adornee = root, AlwaysOnTop = true, Size = UDim2.new(3.4, 0, 5.6, 0),
+		StudsOffset = Vector3.new(0, -0.3, 0), LightInfluence = 0, ResetOnSpawn = false, Enabled = false,
+	}, holder)
+
+	local shadow = mk("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.new(1, 2, 1, 2),
+		BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 1,
+	}, boxGui)
+	local shadowStroke = frameStroke(shadow, BLACK, 1, 0.4)
+
+	local fill = mk("Frame", {
+		Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = WHITE, BackgroundTransparency = 1,
+		BorderSizePixel = 0, ZIndex = 2,
+	}, boxGui)
+	local fillGrad = mk("UIGradient", {Rotation = 90}, fill)
+	local boxStroke = frameStroke(fill, WHITE, 1.5, 0)
+
+	local corners = {}
+	local anchors = {{0, 0}, {1, 0}, {0, 1}, {1, 1}}
+	for i = 1, #anchors do
+		local ax, ay = anchors[i][1], anchors[i][2]
+		for h = 1, 2 do
+			local size
+			if h == 1 then size = UDim2.new(0.28, 0, 0, 2) else size = UDim2.new(0, 2, 0.22, 0) end
+			local c = mk("Frame", {
+				AnchorPoint = Vector2.new(ax, ay), Position = UDim2.new(ax, 0, ay, 0), Size = size,
+				BackgroundColor3 = WHITE, BorderSizePixel = 0, Visible = false, ZIndex = 3,
+			}, boxGui)
+			frameStroke(c, BLACK, 1, 0.2)
+			corners[#corners + 1] = c
+		end
+	end
+
+	local hpBg = mk("Frame", {
+		AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(0, -5, 0, 0), Size = UDim2.new(0, 4, 1, 0),
+		BackgroundColor3 = BLACK, BackgroundTransparency = 0.35, BorderSizePixel = 0, ZIndex = 2,
+	}, boxGui)
+	frameStroke(hpBg, BLACK, 1, 0.2)
+	local hpFill = mk("Frame", {
+		AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0), Size = UDim2.new(1, 0, 1, 0),
+		BackgroundColor3 = Color3.fromRGB(70, 220, 120), BorderSizePixel = 0, ZIndex = 3,
+	}, hpBg)
+	local hpText = mk("TextLabel", {
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(0, -3, 0, 0), Size = UDim2.new(0, 30, 0, 12),
+		BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = WHITE,
+		TextXAlignment = Enum.TextXAlignment.Right, Text = "", ZIndex = 4,
+	}, hpBg)
+	textStroke(hpText)
+
+	local topGui = mk("BillboardGui", {
+		Name = "top", Adornee = root, AlwaysOnTop = true, Size = UDim2.new(0, 200, 0, 16),
+		StudsOffset = Vector3.new(0, 2.6, 0), SizeOffset = Vector2.new(0, 0.5), LightInfluence = 0,
+		ResetOnSpawn = false, Enabled = false,
+	}, holder)
+	local nameLbl = mk("TextLabel", {
+		Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 13,
+		TextColor3 = WHITE, Text = plr.DisplayName,
+	}, topGui)
+	textStroke(nameLbl)
+
+	local botGui = mk("BillboardGui", {
+		Name = "bot", Adornee = root, AlwaysOnTop = true, Size = UDim2.new(0, 200, 0, 28),
+		StudsOffset = Vector3.new(0, -3.2, 0), SizeOffset = Vector2.new(0, -0.5), LightInfluence = 0,
+		ResetOnSpawn = false, Enabled = false,
+	}, holder)
+	mk("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder}, botGui)
+	local toolLbl = mk("TextLabel", {
+		LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 14), BackgroundTransparency = 1, Font = Enum.Font.GothamMedium,
+		TextSize = 12, TextColor3 = Color3.fromRGB(235, 235, 235), Text = "",
+	}, botGui)
+	textStroke(toolLbl)
+	local distLbl = mk("TextLabel", {
+		LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 14), BackgroundTransparency = 1, Font = Enum.Font.GothamMedium,
+		TextSize = 12, TextColor3 = Color3.fromRGB(170, 170, 170), Text = "",
+	}, botGui)
+	textStroke(distLbl)
+
+	local cham = mk("Highlight", {
+		Name = "NoHubCham", Adornee = char, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
+		Enabled = false, FillTransparency = 0.6, OutlineTransparency = 0,
+	}, char)
+
+	o.boxGui, o.shadowStroke, o.fill, o.fillGrad, o.boxStroke = boxGui, shadowStroke, fill, fillGrad, boxStroke
+	o.corners, o.hpBg, o.topGui, o.botGui = corners, hpBg, topGui, botGui
+	o.toolLbl, o.distLbl, o.cham = toolLbl, distLbl, cham
+
+	local function updateHealth()
+		local mh = hum.MaxHealth
+		local r = 0
+		if mh > 0 then r = math.clamp(hum.Health / mh, 0, 1) end
+		hpFill.Size = UDim2.new(1, 0, r, 0)
+		hpFill.BackgroundColor3 = Color3.fromRGB(220, 60, 60):Lerp(Color3.fromRGB(70, 220, 120), r)
+		hpText.Position = UDim2.new(0, -3, 1 - r, 0)
+		if r < 1 then hpText.Text = tostring(math.floor(hum.Health)) else hpText.Text = "" end
+		if hum.Health <= 0 and not o.dead then
+			o.dead = true
+			ESP:Apply(o)
+		end
+	end
+
+	local function updateTool()
+		local t = char:FindFirstChildOfClass("Tool")
+		if t then toolLbl.Text = t.Name else toolLbl.Text = "" end
+		ESP:Apply(o)
+	end
+
+	o.conns[#o.conns + 1] = hum.HealthChanged:Connect(updateHealth)
+	o.conns[#o.conns + 1] = char.ChildAdded:Connect(function(c)
+		if c:IsA("Tool") then updateTool() end
+	end)
+	o.conns[#o.conns + 1] = char.ChildRemoved:Connect(function(c)
+		if c:IsA("Tool") then updateTool() end
+	end)
+
+	ESP.Objects[plr] = o
+	updateHealth()
+	updateTool()
+end
+
+function ESP:Track(plr)
+	if plr == lp then return end
+	local function onChar(char)
+		task.spawn(function() buildObject(plr, char) end)
+	end
+	if plr.Character then onChar(plr.Character) end
+	self.Connections[#self.Connections + 1] = plr.CharacterAdded:Connect(onChar)
+	self.Connections[#self.Connections + 1] = plr.CharacterRemoving:Connect(function() ESP:Remove(plr) end)
+end
+
+for _, p in ipairs(Players:GetPlayers()) do ESP:Track(p) end
+ESP.Connections[#ESP.Connections + 1] = Players.PlayerAdded:Connect(function(p) ESP:Track(p) end)
+ESP.Connections[#ESP.Connections + 1] = Players.PlayerRemoving:Connect(function(p) ESP:Remove(p) end)
+
+do
+	local acc = 0
+	ESP.Connections[#ESP.Connections + 1] = RunService.Heartbeat:Connect(function(dt)
+		acc = acc + dt
+		if acc < 0.05 then return end
+		acc = 0
+		local cam = workspace.CurrentCamera
+		if not cam then return end
+		local s = ESP.Settings
+		local camPos = cam.CFrame.Position
+		for _, o in pairs(ESP.Objects) do
+			if o.root and o.root.Parent then
+				local dist = (o.root.Position - camPos).Magnitude
+				if s.Distance then o.distLbl.Text = math.floor(dist * 0.28) .. "m" end
+				if s.Chams then o.cham.Enabled = ESP:Allowed(o) and dist <= s.MaxDistance end
+				if s.Rainbow then ESP:Paint(o) end
+			end
+		end
+	end)
+end
+
+function ESP:Unload()
+	for i = 1, #self.Connections do self.Connections[i]:Disconnect() end
+	self.Connections = {}
+	for plr, _ in pairs(self.Objects) do self:Remove(plr) end
+	holder:Destroy()
+end
+
+----------------------------------------------------------------
+-- 3) Corpo (só você vê): material, cor e transparência
+----------------------------------------------------------------
+local Body = {
+	Enabled = false, Material = "ForceField", Color = CONFIG.accent, Rainbow = false,
+	Transparency = 0, HideAccessories = false, Saved = {},
+}
+
+function Body:Save(p)
+	if not self.Saved[p] then
+		self.Saved[p] = {Color = p.Color, Material = p.Material, Transparency = p.Transparency}
+	end
+end
+
+function Body:Apply()
+	if not self.Enabled then return end
+	local char = lp.Character
+	if not char then return end
+	local col = self.Color
+	if self.Rainbow then col = Color3.fromHSV((os.clock() * 0.25) % 1, 0.75, 1) end
+	local mat = Enum.Material[self.Material]
+	for _, p in ipairs(char:GetChildren()) do
+		if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then
+			self:Save(p)
+			p.Material = mat
+			p.Color = col
+			p.Transparency = self.Transparency / 100
+		elseif p:IsA("Accessory") then
+			local h = p:FindFirstChild("Handle")
+			if h then
+				self:Save(h)
+				if self.HideAccessories then h.Transparency = 1 else h.Transparency = self.Saved[h].Transparency end
+			end
+		end
+	end
+end
+
+function Body:Restore()
+	for p, d in pairs(self.Saved) do
+		if p.Parent then
+			p.Color = d.Color
+			p.Material = d.Material
+			p.Transparency = d.Transparency
+		end
+	end
+	self.Saved = {}
+end
+
+do
+	local acc = 0
+	Body.Conn = RunService.Heartbeat:Connect(function(dt)
+		if not Body.Enabled then return end
+		acc = acc + dt
+		if acc < 0.1 then return end
+		acc = 0
+		Body:Apply()
+	end)
+end
+
+function Body:Unload()
+	self.Enabled = false
+	if self.Conn then self.Conn:Disconnect() end
+	self:Restore()
+end
+
+----------------------------------------------------------------
+-- 4) Menu
+----------------------------------------------------------------
+local PRESETS = {
+	["Vermelho"] = Color3.fromRGB(198, 45, 45),
+	["Branco"] = Color3.fromRGB(255, 255, 255),
+	["Ciano"] = Color3.fromRGB(0, 200, 255),
+	["Verde"] = Color3.fromRGB(70, 220, 120),
+	["Roxo"] = Color3.fromRGB(160, 90, 255),
+	["Laranja"] = Color3.fromRGB(255, 150, 40),
+	["Rosa"] = Color3.fromRGB(255, 90, 170),
+	["Preto"] = Color3.fromRGB(15, 15, 15),
+}
+local RAINBOW = "Arco-íris"
+local COLOR_LIST = {"Vermelho", "Branco", "Ciano", "Verde", "Roxo", "Laranja", "Rosa", "Preto", RAINBOW}
+local MATERIALS = {"Plastic", "SmoothPlastic", "Neon", "ForceField", "Glass", "Metal", "Ice"}
+local BOX_STYLES = {"Completa", "Cantos"}
+
+library.rank = "developer"
+library.title = CONFIG.title
+
+local Wm = library:Watermark("no hub | v" .. library.version .. " | " .. library:GetUsername() .. " | rank: " .. library.rank)
+local FpsWm = Wm:AddWatermark("fps: " .. library.fps)
+
+local Notif = library:InitNotifications()
+Notif:Notify("Carregando No Hub...", 3, "information")
+
+local Init = library:Init()
+
+-- logo no cabeçalho
+do
+	local gui = PlayerGui:FindFirstChild("screen")
+	local edge = gui and gui:FindFirstChild("edge")
+	local bg = edge and edge:FindFirstChild("background")
+	if bg then
+		local head = bg:FindFirstChild("headerLabel")
+		local pad = head and head:FindFirstChild("headerPadding")
+		if pad then pad.PaddingLeft = UDim.new(0, 42) end
+		mk("ImageLabel", {
+			Name = "logo", BackgroundTransparency = 1, Size = UDim2.fromOffset(26, 26),
+			Position = UDim2.fromOffset(10, 6), Image = CONFIG.logo, ScaleType = Enum.ScaleType.Fit, ZIndex = 5,
+		}, bg)
+	end
+end
+
+-- Aba: Inimigos
+local TabEsp = Init:NewTab("Inimigos")
+
+TabEsp:NewSection("Geral")
+TabEsp:NewToggle("ESP ligado", false, function(v)
+	ESP.Settings.Enabled = v
+	ESP:Refresh()
+end):AddKeybind(Enum.KeyCode.F4)
+TabEsp:NewToggle("Ignorar aliados", true, function(v)
+	ESP.Settings.TeamCheck = v
+	ESP:Refresh()
+end)
+TabEsp:NewSlider("Distância máxima", 1500, 100, 3000, function(v)
+	ESP.Settings.MaxDistance = v
+	ESP:Refresh()
+end, " st", true, " / ")
+
+TabEsp:NewSection("Caixa")
+TabEsp:NewToggle("Caixa", true, function(v)
+	ESP.Settings.Box = v
+	ESP:Refresh()
+end)
+-- DROPDOWN: estilo da caixa
+TabEsp:NewDropdown("Estilo da caixa", "Cantos", BOX_STYLES, function(v)
+	ESP.Settings.BoxStyle = v
+	ESP:Refresh()
+end)
+TabEsp:NewToggle("Preenchimento", true, function(v)
+	ESP.Settings.Fill = v
+	ESP:Refresh()
+end)
+TabEsp:NewSlider("Opacidade do preenchimento", 15, 0, 100, function(v)
+	ESP.Settings.FillOpacity = v
+	ESP:Refresh()
+end, "%", true, " / ")
+
+TabEsp:NewSection("Informações")
+TabEsp:NewToggle("Nome", true, function(v)
+	ESP.Settings.Name = v
+	ESP:Refresh()
+end)
+TabEsp:NewToggle("Barra de vida", true, function(v)
+	ESP.Settings.Health = v
+	ESP:Refresh()
+end)
+TabEsp:NewToggle("Distância", true, function(v)
+	ESP.Settings.Distance = v
+	ESP:Refresh()
+end)
+TabEsp:NewToggle("Arma na mão", true, function(v)
+	ESP.Settings.Tool = v
+	ESP:Refresh()
+end)
+
+TabEsp:NewSection("Chams")
+TabEsp:NewToggle("Chams (contorno brilhante)", false, function(v)
+	ESP.Settings.Chams = v
+	ESP:Refresh()
+end)
+TabEsp:NewSlider("Opacidade do cham", 40, 0, 100, function(v)
+	ESP.Settings.ChamsOpacity = v
+	ESP:Refresh()
+end, "%", true, " / ")
+
+TabEsp:NewSection("Cor")
+-- DROPDOWN (multi) para escolher cor + color picker customizado
+TabEsp:NewDropdown("Cor do ESP (preset)", "Vermelho", COLOR_LIST, function(name)
+	if name == RAINBOW then
+		ESP.Settings.Rainbow = true
+	else
+		ESP.Settings.Rainbow = false
+		ESP.Settings.Color = PRESETS[name] or ESP.Settings.Color
+	end
+	ESP:Refresh()
+end)
+TabEsp:NewColorPicker("Cor do ESP (custom)", CONFIG.accent, function(c)
+	ESP.Settings.Rainbow = false
+	ESP.Settings.Color = c
+	ESP:Refresh()
+end)
+
+-- Aba: Corpo
+local TabBody = Init:NewTab("Corpo")
+
+TabBody:NewSection("Seu personagem (só você vê)")
+TabBody:NewToggle("Alterar corpo", false, function(v)
+	Body.Enabled = v
+	if v then Body:Apply() else Body:Restore() end
+end)
+-- DROPDOWN: material
+TabBody:NewDropdown("Material", "ForceField", MATERIALS, function(v)
+	Body.Material = v
+	Body:Apply()
+end)
+-- DROPDOWN + COLOR PICKER: cor do corpo
+TabBody:NewDropdown("Cor do corpo (preset)", "Vermelho", COLOR_LIST, function(name)
+	if name == RAINBOW then
+		Body.Rainbow = true
+	else
+		Body.Rainbow = false
+		Body.Color = PRESETS[name] or Body.Color
+	end
+	Body:Apply()
+end)
+TabBody:NewColorPicker("Cor do corpo (custom)", CONFIG.accent, function(c)
+	Body.Rainbow = false
+	Body.Color = c
+	Body:Apply()
+end)
+TabBody:NewSlider("Transparência", 0, 0, 95, function(v)
+	Body.Transparency = v
+	Body:Apply()
+end, "%", true, " / ")
+TabBody:NewToggle("Esconder acessórios", false, function(v)
+	Body.HideAccessories = v
+	Body:Apply()
+end)
+
+-- Aba: Config
+local TabCfg = Init:NewTab("Config")
+
+TabCfg:NewSection("Menu")
+TabCfg:NewKeybind("Tecla do menu", Enum.KeyCode.RightAlt, function(key)
+	Init:UpdateKeybind(Enum.KeyCode[key])
+end)
+TabCfg:NewToggle("Marca d'água", true, function(v)
+	if v then
+		Wm:Show()
+		FpsWm:Show()
+	else
+		Wm:Hide()
+		FpsWm:Hide()
+	end
+end)
+
+local unloaded = false
+TabCfg:NewSection("Sistema")
+TabCfg:NewButton("Descarregar tudo", function()
+	if unloaded then return end
+	unloaded = true
+	ESP:Unload()
+	Body:Unload()
+	pcall(function() Init:Remove() end)
+	for _, n in ipairs({"watermark", "Notifications", "screen"}) do
+		local g = PlayerGui:FindFirstChild(n)
+		if g then g:Destroy() end
+	end
+end)
+
+task.spawn(function()
+	while not unloaded do
+		FpsWm:Text("fps: " .. library.fps)
+		task.wait(0.75)
+	end
+end)
+
+Notif:Notify("No Hub carregado", 4, "success")
+print("[No Hub] carregado")
