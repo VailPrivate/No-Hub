@@ -152,6 +152,7 @@ coroutine.wrap(function()
 end)()
 
 library.Cleanups = {}
+library.logo = "rbxassetid://75678697405213"
 function library:Unload()
     for _, fn in ipairs(library.Cleanups) do pcall(fn) end
     library.Cleanups = {}
@@ -1008,14 +1009,13 @@ function library:Init(key)
     containerGradient.Name = "containerGradient"
     containerGradient.Parent = container
 
-    if UserInputService.TouchEnabled then
-        local openBtn = New("TextButton", {
+    -- botão abrir/fechar (só a logo) e ajuste à tela: celular e PC
+    do
+        local openBtn = New("ImageButton", {
             Name = "mobileToggle", Parent = screen,
-            Size = UDim2.new(0, 42, 0, 42), Position = UDim2.new(0, 10, 0.5, -21),
-            BackgroundColor3 = Color3.fromRGB(34, 34, 34), AutoButtonColor = false,
-            Font = Enum.Font.Code, Text = "UI", TextSize = 16, TextColor3 = PURPLE})
-        Round(openBtn)
-        New("UIStroke", {Parent = openBtn, Color = Color3.fromRGB(60, 60, 60)})
+            Size = UDim2.new(0, 48, 0, 48), Position = UDim2.new(0, 10, 0.5, -24),
+            BackgroundTransparency = 1, BorderSizePixel = 0, AutoButtonColor = false,
+            Image = library.logo, ScaleType = Enum.ScaleType.Fit})
         openBtn.MouseButton1Click:Connect(function() edge.Visible = not edge.Visible end)
         local scale = New("UIScale", {Parent = edge})
         local cam = Workspace.CurrentCamera
@@ -1550,7 +1550,7 @@ function library:Init(key)
             local function SetFromX(x)
                 local abs = sliderBackground.AbsoluteSize.X
                 local w = math.clamp(x - sliderBackground.AbsolutePosition.X, 0, abs)
-                TweenService:Create(sliderIndicator, TweenTable["slider_drag"], {Size = UDim2.new(0, w, 0, 12)}):Play()
+                TweenService:Create(sliderIndicator, TweenTable["slider_drag"], {Size = UDim2.new(abs > 0 and w / abs or 0, 0, 0, 12)}):Play()
                 ValueNum = math.floor(((values.max - values.min) / abs) * w + values.min)
                 sliderValue.Text = compare and ValueNum .. compareSign .. tostring(values.max) .. suffix or ValueNum .. suffix
                 pcall(callback, ValueNum)
@@ -1558,7 +1558,7 @@ function library:Init(key)
             BindDrag(sliderButton, function(p) SetFromX(p.X) end, page)
 
             local initialW = ((values.default - values.min) / (values.max - values.min)) * 396
-            sliderIndicator.Size = UDim2.new(0, initialW, 0, 12)
+            sliderIndicator.Size = UDim2.new(initialW / 396, 0, 0, 12)
             sliderValue.Text = compare and values.default .. compareSign .. tostring(values.max) .. suffix or values.default .. suffix
             pcall(callback, values.default)
             UpdatePageSize()
@@ -1567,7 +1567,7 @@ function library:Init(key)
             function F:Set(v)
                 ValueNum = math.clamp(v, values.min, values.max)
                 local w = ((ValueNum - values.min) / (values.max - values.min)) * 396
-                TweenService:Create(sliderIndicator, TweenTable["slider_drag"], {Size = UDim2.new(0, w, 0, 12)}):Play()
+                TweenService:Create(sliderIndicator, TweenTable["slider_drag"], {Size = UDim2.new(w / 396, 0, 0, 12)}):Play()
                 sliderValue.Text = compare and ValueNum .. compareSign .. tostring(values.max) .. suffix or ValueNum .. suffix
                 pcall(callback, ValueNum)
                 return F
