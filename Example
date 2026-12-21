@@ -1,5 +1,5 @@
--- No Hub | exemplo visual: UI Consistt (cor #c62d2d + logo) + ESP próprio + opções de corpo
--- Cole no Executor e rode (Ctrl+Enter). Compatível com Lua 5.1 (loadstring do Anti Hub).
+-- No Hub | exemplo visual: UI Consistt (cor #c62d2d + logo) + ESP + corpo + Player Viewer 3D
+-- Cole no Executor e rode (Ctrl+Enter). Compatível com Lua 5.1.
 
 local CONFIG = {
 	libUrl = "https://raw.githubusercontent.com/VailPrivate/No-Hub/refs/heads/main/Library",
@@ -10,11 +10,12 @@ local CONFIG = {
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local CoreGui = game:GetService("CoreGui")
 local lp = Players.LocalPlayer
 local PlayerGui = lp:WaitForChild("PlayerGui")
 
 ----------------------------------------------------------------
--- 1) Carrega a lib e troca cor / corrige o que quebra
+-- 1) Loader + patches
 ----------------------------------------------------------------
 local function replace(src, old, new)
 	local out, pos = {}, 1
@@ -30,20 +31,52 @@ local function replace(src, old, new)
 end
 
 local function patchLib(src)
-	-- cor principal roxa -> #c62d2d (e tons escuros dos gradientes)
 	src = replace(src, "159, 115, 255", "198, 45, 45")
 	src = replace(src, "157, 115, 255", "198, 45, 45")
 	src = replace(src, "106, 69, 181", "138, 30, 30")
 	src = replace(src, "128, 94, 208", "150, 34, 34")
-	-- o chat antigo (PlayerGui.Chat) não existe mais: troca por checagem de TextBox focado
+
 	src = replace(src,
 		"Player.PlayerGui.Chat.Frame.ChatBarParentFrame.Frame.BoxFrame.Frame.ChatBar",
 		"{IsFocused = function() return UserInputService:GetFocusedTextBox() ~= nil end}")
-	-- bug: o texto da watermark ficava com altura 1 ao atualizar (sumia)
+
 	src = replace(src,
 		'TweenService:Create(waterText, TweenTable["wm_2"], {Size = UDim2.new(0, NewSize.x + 8, 0, 1)}):Play()',
 		'TweenService:Create(waterText, TweenTable["wm_2"], {Size = UDim2.new(0, NewSize.x + 8, 0, 24)}):Play()')
+
 	src = replace(src, 'title = title or "xsx " .. tostring(math.random(1,366)),', 'title = "No Hub",')
+
+	-- compatibilidade do NewSlider (aceita os dois formatos)
+	local oldSig = 'function Components:NewSlider(text, default, min, max, callback, suffix, compare, compareSign)'
+	local newSig = [[function Components:NewSlider(text, a2, a3, a4, a5, a6, a7, a8)
+    local suffix, compare, compareSign, values, callback
+    if type(a2) == "number" then
+        values = {default = a2, min = a3, max = a4}
+        callback, suffix, compare, compareSign = a5, a6, a7, a8
+    else
+        suffix, compare, compareSign, values, callback = a2, a3, a4, a5, a6
+    end
+    text = text or "slider"
+    suffix = suffix or ""
+    compare = compare or false
+    compareSign = compareSign or "/"
+    values = values or {min = 0, max = 100, default = 0}
+    values.min = values.min or 0
+    values.max = values.max or 100
+    values.default = values.default or values.min
+    callback = callback or function() end]]
+	if string.find(src, oldSig, 1, true) then
+		src = replace(src, oldSig, newSig)
+	else
+		local oldSig2 = 'function Components:NewSlider(text, suffix, compare, compareSign, values, callback)'
+		if string.find(src, oldSig2, 1, true) then
+			src = replace(src, oldSig2, newSig)
+		end
+	end
+
+	if not string.find(src, "return library%s*$") then
+		src = src .. "\n\nreturn library\n"
+	end
 	return src
 end
 
@@ -51,9 +84,211 @@ local rawLib = game:HttpGet(CONFIG.libUrl)
 local libFn, libErr = loadstring(patchLib(rawLib))
 if not libFn then error("lib: " .. tostring(libErr)) end
 local library = libFn()
+if type(library) ~= "table" then
+	error("lib não retornou tabela: falta 'return library' no fim do Library")
+end
+
+-- injeta o PlayerViewer no escopo da lib usando o hook do Init
+local PLAYER_VIEWER_SRC = [=[
+function Components:NewPlayerViewer(text, callback)
+    text = text or "jogador"
+    callback = callback or function() end
+    local H = 180
+    local SPAN, ZMIN = 60, -10
+
+    local frame = New("Frame", {Name = "viewerFrame", Parent = page, BackgroundTransparency = 1,
+        ClipsDescendants = true, Size = UDim2.new(0, 396, 0, H + 24)})
+    local label = New("TextLabel", {Parent = frame, BackgroundTransparency = 1, Size = UDim2.new(0, 396, 0, 24),
+        Font = Enum.Font.Code, Text = text, TextColor3 = Color3.fromRGB(190, 190, 190), TextSize = 14,
+        TextXAlignment = Enum.TextXAlignment.Left, RichText = true})
+    New("UIPadding", {Parent = label, PaddingLeft = UDim.new(0, 2), PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6)})
+
+    local list = New("ScrollingFrame", {Parent = frame, Position = UDim2.new(0, 0, 0, 24), Size = UDim2.new(0, 140, 0, H),
+        BackgroundColor3 = Color3.fromRGB(30, 30, 30), BorderSizePixel = 0, ScrollBarThickness = 1,
+        ScrollBarImageColor3 = PURPLE, CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        Active = true, BottomImage = "http://www.roblox.com/asset/?id=3062506202",
+        MidImage = "http://www.roblox.com/asset/?id=3062506202", TopImage = "http://www.roblox.com/asset/?id=3062506202"})
+    Round(list)
+    New("UIListLayout", {Parent = list, SortOrder = Enum.SortOrder.Name})
+
+    local BG = Color3.fromRGB(14, 12, 20)
+    local box = New("Frame", {Parent = frame, Position = UDim2.new(0, 146, 0, 24), Size = UDim2.new(0, 250, 0, H),
+        BackgroundColor3 = BG, BorderSizePixel = 0, ClipsDescendants = true})
+    Round(box)
+    New("UIStroke", {Parent = box, Color = Color3.fromRGB(60, 60, 60)})
+
+    local vp = New("ViewportFrame", {Parent = box, Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = BG,
+        Ambient = Color3.fromRGB(190, 190, 190), LightColor = Color3.new(1, 1, 1),
+        LightDirection = Vector3.new(-1, -1, 1)})
+    local cam = Instance.new("Camera")
+    cam.FieldOfView = 55
+    cam.CFrame = CFrame.lookAt(Vector3.new(-3.4, 4.2, -8.5), Vector3.new(0, 3.2, 0))
+    cam.Parent = vp
+    vp.CurrentCamera = cam
+    local world = Instance.new("Folder"); world.Parent = vp
+
+    local zl, xl = {}, {}
+    local function line(size)
+        return New("Part", {Parent = world, Anchored = true, CanCollide = false, CastShadow = false,
+            Material = Enum.Material.Neon, Color = PURPLE, Size = size})
+    end
+    for i = 0, 14 do
+        zl[i + 1] = line(Vector3.new(56, 0.06, 0.06))
+        local x = line(Vector3.new(0.06, 0.06, SPAN))
+        x.Position = Vector3.new(-28 + i * 4, 0, ZMIN + SPAN / 2)
+        x.Transparency = math.clamp(math.abs(-28 + i * 4) / 30, 0, 1) ^ 2
+        xl[i + 1] = x
+    end
+
+    local top = New("Frame", {Parent = box, Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = BG, BorderSizePixel = 0, ZIndex = 2})
+    New("UIGradient", {Parent = top, Rotation = 90, Transparency = NumberSequence.new{
+        NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.45, 1), NumberSequenceKeypoint.new(1, 1)}})
+    local side = New("Frame", {Parent = box, Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = BG, BorderSizePixel = 0, ZIndex = 2})
+    New("UIGradient", {Parent = side, Transparency = NumberSequence.new{
+        NumberSequenceKeypoint.new(0, 0.4), NumberSequenceKeypoint.new(0.2, 1),
+        NumberSequenceKeypoint.new(0.8, 1), NumberSequenceKeypoint.new(1, 0.4)}})
+
+    local info = New("TextLabel", {Parent = box, BackgroundTransparency = 1, Position = UDim2.new(0, 6, 0, 4),
+        Size = UDim2.new(1, -12, 0, 28), Font = Enum.Font.Code, TextSize = 12, TextColor3 = Color3.fromRGB(210, 210, 210),
+        TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, Text = "", ZIndex = 4})
+
+    local current, rig, rootO, hum, offset
+    local pairsList, conns, dirty = {}, {}, true
+    local scroll = 0
+
+    local function clear()
+        if rig then rig:Destroy() rig = nil end
+        pairsList = {}
+    end
+
+    local function build()
+        dirty = false
+        clear()
+        local char = current and current.Character
+        if not char then return end
+        rootO = char:FindFirstChild("HumanoidRootPart")
+        hum = char:FindFirstChildOfClass("Humanoid")
+        if not rootO or not hum then return end
+        local was = char.Archivable
+        char.Archivable = true
+        local c = char:Clone()
+        char.Archivable = was
+        if not c then return end
+        local od, cd = char:GetDescendants(), c:GetDescendants()
+        for i = 1, #od do
+            local o, k = od[i], cd[i]
+            if k and o.Name == k.Name and o:IsA("BasePart") and k:IsA("BasePart") then
+                k.Anchored = true
+                k.CanCollide = false
+                k.CastShadow = false
+                pairsList[#pairsList + 1] = {o, k}
+            end
+        end
+        for _, d in ipairs(cd) do
+            if d:IsA("LuaSourceContainer") or d:IsA("Humanoid") or d:IsA("Highlight") then d:Destroy() end
+        end
+        offset = hum.RigType == Enum.HumanoidRigType.R6 and 3 or (hum.HipHeight + rootO.Size.Y / 2)
+        c.Parent = world
+        rig = c
+    end
+
+    local function hook(char)
+        if not char then return end
+        table.insert(conns, char.ChildAdded:Connect(function() dirty = true end))
+        table.insert(conns, char.ChildRemoved:Connect(function() dirty = true end))
+    end
+
+    local buttons = {}
+    local function select(plr)
+        for _, c in ipairs(conns) do c:Disconnect() end
+        conns = {}
+        current = plr
+        if plr then
+            hook(plr.Character)
+            table.insert(conns, plr.CharacterAdded:Connect(function(ch) hook(ch) dirty = true end))
+        end
+        dirty = true
+        for p, b in pairs(buttons) do
+            b.TextColor3 = (p == plr) and PURPLE or Color3.fromRGB(160, 160, 160)
+        end
+        if plr then pcall(callback, plr) end
+    end
+
+    local function addPlayer(p)
+        if buttons[p] then return end
+        local b = New("TextButton", {Name = p.Name:lower(), Parent = list, BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, 20), AutoButtonColor = false, Font = Enum.Font.Code, TextSize = 13,
+            Text = p.DisplayName, TextColor3 = Color3.fromRGB(160, 160, 160), TextTruncate = Enum.TextTruncate.AtEnd})
+        buttons[p] = b
+        b.MouseButton1Click:Connect(function() select(p) end)
+    end
+    for _, p in ipairs(Players:GetPlayers()) do addPlayer(p) end
+    local c1 = Players.PlayerAdded:Connect(addPlayer)
+    local c2 = Players.PlayerRemoving:Connect(function(p)
+        if buttons[p] then buttons[p]:Destroy() buttons[p] = nil end
+        if current == p then clear() current = nil info.Text = "" end
+    end)
+
+    local rs = RunService.RenderStepped:Connect(function(dt)
+        if not (page.Visible and edge.Visible) then return end
+        if dirty then build() end
+        local speed = 0
+        if rig and rootO and rootO.Parent then
+            speed = rootO.AssemblyLinearVelocity:Dot(rootO.CFrame.LookVector)
+            local base = CFrame.new(0, offset, 0)
+            local inv = rootO.CFrame:Inverse()
+            for i = 1, #pairsList do
+                local pr = pairsList[i]
+                if pr[1].Parent and pr[2].Parent then
+                    pr[2].CFrame = base * (inv * pr[1].CFrame)
+                end
+            end
+            info.Text = current.DisplayName .. "\nvel: " .. math.floor(math.abs(speed) + 0.5) .. " st/s"
+        end
+        scroll = scroll + speed * dt
+        for i = 1, #zl do
+            local z = ZMIN + ((i - 1) * 4 + scroll) % SPAN
+            zl[i].Position = Vector3.new(0, 0, z)
+            zl[i].Transparency = math.clamp((z - ZMIN) / SPAN, 0, 1) ^ 1.4
+        end
+    end)
+    frame.Destroying:Connect(function() rs:Disconnect() c1:Disconnect() c2:Disconnect() for _, c in ipairs(conns) do c:Disconnect() end end)
+
+    select(Player)
+    UpdatePageSize()
+
+    local F = {}
+    function F:Set(p) select(p) return F end
+    function F:Get() return current end
+    function F:SetFunction(new) callback = new or callback return F end
+    function F:Text(new) label.Text = new or text return F end
+    function F:Hide() frame.Visible = false return F end
+    function F:Show() frame.Visible = true return F end
+    function F:Remove() frame:Destroy() return F end
+    return F
+end
+]=]
+
+-- wrapper: injeta PlayerViewer no Components via hook no retorno de Components
+local function injectPlayerViewer(src)
+	-- encontra `return Components` dentro do NewTab e injeta antes
+	local marker = "        return Components"
+	local inject = PLAYER_VIEWER_SRC .. "\n" .. marker
+	local found = string.find(src, marker, 1, true)
+	if found then
+		src = replace(src, marker, inject)
+	end
+	return src
+end
+
+-- recarrega a lib com o PlayerViewer injetado
+local rawLibFinal = injectPlayerViewer(patchLib(rawLib))
+local libFn2, libErr2 = loadstring(rawLibFinal)
+if not libFn2 then error("lib2: " .. tostring(libErr2)) end
+library = libFn2()
 
 ----------------------------------------------------------------
--- 2) ESP (BillboardGui + Highlight: não usa Drawing e quase não gasta por frame)
+-- 2) ESP
 ----------------------------------------------------------------
 local ESP = {
 	Settings = {
@@ -330,7 +565,7 @@ function ESP:Unload()
 end
 
 ----------------------------------------------------------------
--- 3) Corpo (só você vê): material, cor e transparência
+-- 3) Corpo
 ----------------------------------------------------------------
 local Body = {
 	Enabled = false, Material = "ForceField", Color = CONFIG.accent, Rainbow = false,
@@ -423,9 +658,9 @@ Notif:Notify("Carregando No Hub...", 3, "information")
 
 local Init = library:Init()
 
--- logo no cabeçalho
+-- logo no cabeçalho (CoreGui!)
 do
-	local gui = PlayerGui:FindFirstChild("screen")
+	local gui = CoreGui:FindFirstChild("screen")
 	local edge = gui and gui:FindFirstChild("edge")
 	local bg = edge and edge:FindFirstChild("background")
 	if bg then
@@ -461,7 +696,6 @@ TabEsp:NewToggle("Caixa", true, function(v)
 	ESP.Settings.Box = v
 	ESP:Refresh()
 end)
--- DROPDOWN: estilo da caixa
 TabEsp:NewDropdown("Estilo da caixa", "Cantos", BOX_STYLES, function(v)
 	ESP.Settings.BoxStyle = v
 	ESP:Refresh()
@@ -504,7 +738,6 @@ TabEsp:NewSlider("Opacidade do cham", 40, 0, 100, function(v)
 end, "%", true, " / ")
 
 TabEsp:NewSection("Cor")
--- DROPDOWN (multi) para escolher cor + color picker customizado
 TabEsp:NewDropdown("Cor do ESP (preset)", "Vermelho", COLOR_LIST, function(name)
 	if name == RAINBOW then
 		ESP.Settings.Rainbow = true
@@ -528,12 +761,10 @@ TabBody:NewToggle("Alterar corpo", false, function(v)
 	Body.Enabled = v
 	if v then Body:Apply() else Body:Restore() end
 end)
--- DROPDOWN: material
 TabBody:NewDropdown("Material", "ForceField", MATERIALS, function(v)
 	Body.Material = v
 	Body:Apply()
 end)
--- DROPDOWN + COLOR PICKER: cor do corpo
 TabBody:NewDropdown("Cor do corpo (preset)", "Vermelho", COLOR_LIST, function(name)
 	if name == RAINBOW then
 		Body.Rainbow = true
@@ -557,13 +788,18 @@ TabBody:NewToggle("Esconder acessórios", false, function(v)
 	Body:Apply()
 end)
 
+-- Aba: Jogadores (NOVO!)
+local TabPlr = Init:NewTab("Jogadores")
+TabPlr:NewSection("Visualizador 3D")
+TabPlr:NewPlayerViewer("Selecione o jogador", function(plr)
+	-- callback opcional: exibe notificação ao trocar de jogador
+	print("[No Hub] visualizando: " .. plr.DisplayName)
+end)
+
 -- Aba: Config
 local TabCfg = Init:NewTab("Config")
 
 TabCfg:NewSection("Menu")
-TabCfg:NewKeybind("Tecla do menu", Enum.KeyCode.RightAlt, function(key)
-	Init:UpdateKeybind(Enum.KeyCode[key])
-end)
 TabCfg:NewToggle("Marca d'água", true, function(v)
 	if v then
 		Wm:Show()
@@ -583,7 +819,7 @@ TabCfg:NewButton("Descarregar tudo", function()
 	Body:Unload()
 	pcall(function() Init:Remove() end)
 	for _, n in ipairs({"watermark", "Notifications", "screen"}) do
-		local g = PlayerGui:FindFirstChild(n)
+		local g = CoreGui:FindFirstChild(n)
 		if g then g:Destroy() end
 	end
 end)
